@@ -41,15 +41,6 @@
 - Oracle: either [major] (recommended): the bounds narrow to `RealField` and a `compile_fail` doctest instantiating `step_embedded_into` at `eunomia::F16` fails to compile; or [patch]: the march and controller tests instantiate every admitted format with tolerances derived per format. Either way the book and ADR 0003 state the same set.
 - Next: read the resolved Eunomia `RealField` and `FloatElement` impl lists, then take the narrowing option unless a consumer needs a reduced format.
 
-<a id="horae-march-tableau-mutants"></a>
-## HORAE-MARCH-TABLEAU-MUTANTS — Align the adaptive march and its comment with the tableau mutants it kills [patch] — todo
-- priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/adaptive_march.rs`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
-- Outcome: the adaptive march and its comment agree: it either kills a wrong Dormand-Prince coefficient at every scalar it runs, through a named added assertion or a derived f32 absolute tolerance, or its comment names only the defect classes it kills.
-- Finding (reviewer mutation runs at `6e517cc`, not rerun here): `a[5][4]` `-5103.0 / 18656.0` to `5103.0 / 18656.0` (`src/integration/tableau/methods.rs:81`) and `B[0]` `35.0 / 384.0` to `35.0 / 385.0` (`:96`) pass `adaptive_march` at all four scalars, and `a[2][1]` `9.0 / 40.0` to `9.0 / 41.0` (`:65`) passes at f32 and F32 (deviation 1.483e-6 against bound 5.576e-6); other tests in the `main` harness (adaptive_loop, embedded, fixed_step, order_of_accuracy) kill the first two.
-- Finding (read): `single.absolute_tolerance = 1.0e-6` (`tests/main/adaptive_march.rs`, `a_rejected_trial_...`) has no derivation, and the comment at `:345-347` ("close enough to the deviation to expose a stage-coupling defect") is contradicted by those survivors.
-- Oracle: either each of the three mutants fails `adaptive_march` at f32, F32, f64 and F64 through a named added assertion or a derived f32 absolute tolerance, with the march still rejecting after an accept (a tolerance change alone may not kill the `B[0]` mutant, which the error estimate also sees; underived); or the comment at `:345-347` names only the defect classes the march kills and records which `main` tests kill the survivors.
-- Next: derive the f32 absolute tolerance, then run the three mutants to choose the path.
-
 <a id="horae-ladder-planned-versions"></a>
 ## HORAE-LADDER-PLANNED-VERSIONS — Plan milestone versions above the latest release [patch] — todo
 - priority: verification; milestone: M-coherence; needs: none; scope: `backlog/milestones.md`, `docs/adr/0004-release-scope-1-0.md`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
