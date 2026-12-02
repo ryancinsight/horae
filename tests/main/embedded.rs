@@ -1,9 +1,9 @@
 //! Value-semantic tests for embedded explicit Runge--Kutta stepping.
 
-use core::convert::Infallible;
+use core::{any::type_name, convert::Infallible};
 
 use aequitas::systems::si::quantities::Time;
-use eunomia::RealField;
+use eunomia::{F32, F64, RealField};
 use horae::{
     integration::{
         EmbeddedOutputs, SliceRole, StepError, StepWorkspace, step_embedded_into,
@@ -182,4 +182,232 @@ fn dormand_prince_satisfies_the_fsal_condition() {
         0.0_f64.to_bits(),
         "the final stage must not contribute to the primary result"
     );
+}
+
+/// Decay rates of the three components of the linear fixture, `y_i' = -r_i y_i`.
+///
+/// Each rate is distinct, so each component has its own error estimate.
+const RATES: [f64; 3] = [4.0, 5.0, 6.0];
+
+/// Initial component values, distinct in magnitude and sign.
+///
+/// With [`STEP`] and [`RATES`], each scaled rate `z_i = -STEP * r_i` is exact
+/// at every scalar.
+const INITIAL: [f64; 3] = [1.0, 0.75, -2.0];
+
+/// The step size; `z_i` is `-2`, `-2.5` and `-3`, inside the real stability
+/// interval of Dormand--Prince, where the estimate stays above the derived
+/// bound at every scalar.
+const STEP: f64 = 0.5;
+
+/// Upper bound on rounded operations on any path to one result component.
+///
+/// One explicit step of the linear fixture performs, per component: one
+/// rounded product `r_i y` for the derivative of each of 7 stages (7); for
+/// each of the 21 pairs `j < i` one product `h a_ij` and one multiply-add into
+/// the stage state; per stage one product and one multiply-add in the
+/// combination (7 pairs); converting the 21 `A` entries and the 7 weights to
+/// the scalar rounds each once (28); the estimate subtracts once (1). A
+/// multiply-add counts as two roundings, the bound for an unfused
+/// implementation, which covers a fused one. The total is
+/// `7 + 21 * 3 + 7 * 3 + 28 + 1 = 120`. A path through the computation visits
+/// each rounded operation at most once.
+const STEP_ROUNDED_OPERATIONS: f64 = 120.0;
+
+/// Upper bound on rounded `f64` operations on any path to one reference
+/// coefficient `b A^(k-1) 1`.
+///
+/// `A` has at most six nonzero entries per row. Each of at most six
+/// matrix-vector products rounds one product and at most five sums on a path
+/// (36); the final dot product with the weights rounds one product and at
+/// most six sums (7); the total is 43.
+const COEFFICIENT_ROUNDED_OPERATIONS: f64 = 43.0;
+
+/// Upper bound on rounded `f64` operations on any path to one reference
+/// estimate component.
+///
+/// The coefficient (43), Horner evaluation of a degree-7 polynomial (7
+/// products and 7 sums on the deepest term: 14), the product with the initial
+/// value (1) and the difference of the primary and embedded polynomials (1).
+const REFERENCE_ROUNDED_OPERATIONS: f64 = COEFFICIENT_ROUNDED_OPERATIONS + 16.0;
+
+/// Relative error bound `n u / (1 - n u)` of `n` rounded operations, with
+/// `u = epsilon`.
+///
+/// `epsilon` is the gap above one, twice the unit roundoff of
+/// round-to-nearest, so the bound holds under either reading of the scalar's
+/// `EPSILON`. This is Higham's `gamma_n` (Accuracy and Stability of Numerical
+/// Algorithms, 2nd ed., section 3.1).
+fn rounding_bound(operations: f64, epsilon: f64) -> f64 {
+    let accumulated = operations * epsilon;
+    accumulated / (1.0 - accumulated)
+}
+
+/// Coefficients `c_k` of the linear stability polynomial `sum c_k z^k`.
+///
+/// For `y' = lambda y` with `z = h lambda` an explicit tableau gives
+/// `y_new = y (1 + z b.1 + z^2 b.A.1 + ...)`, so `c_0 = 1` and
+/// `c_k = b . A^(k-1) . 1`. `A` is strictly lower triangular and `7 x 7`, so
+/// `A^7 = 0` and the degree is at most 7. This path never forms stage
+/// values, which keeps it independent of the stepper's stage recursion.
+fn chain_coefficients(weights: [f64; 7], a: &[[f64; 7]; 7]) -> [f64; 8] {
+    let mut coefficients = [1.0; 8];
+    let mut chain = [1.0; 7];
+    for coefficient in coefficients.iter_mut().skip(1) {
+        *coefficient = weights.iter().zip(chain).map(|(w, c)| w * c).sum();
+        chain = a.map(|row| row.iter().zip(chain).map(|(x, c)| x * c).sum());
+    }
+    coefficients
+}
+
+/// Horner evaluation of `sum c_k z^k`.
+fn stability_polynomial(coefficients: &[f64; 8], z: f64) -> f64 {
+    coefficients
+        .iter()
+        .rev()
+        .fold(0.0, |accumulated, c| accumulated * z + c)
+}
+
+/// The coefficients with every tableau entry replaced by its magnitude: the
+/// absolute majorant, which bounds the sum of all path terms of the
+/// computation.
+fn majorant_coefficients(weights: [f64; 7]) -> [f64; 8] {
+    let a = <DormandPrince as ExplicitTableau<7>>::A;
+    chain_coefficients(weights.map(f64::abs), &a.map(|row| row.map(f64::abs)))
+}
+
+/// The reference polynomials satisfy the order conditions, which guards the
+/// oracle the multi-component test relies on.
+///
+/// A method of order `p` has `c_k = 1/k!` for `k <= p`. The primary weights
+/// have order 5 and the embedded weights order 4, so their difference has
+/// zero coefficients through `k = 4` and the estimate starts at `z^5`.
+#[test]
+fn reference_polynomials_satisfy_the_order_conditions() {
+    let a = <DormandPrince as ExplicitTableau<7>>::A;
+    let primary = chain_coefficients(DormandPrince::B, &a);
+    let embedded = chain_coefficients(DormandPrince::B_EMBEDDED, &a);
+    let primary_majorant = majorant_coefficients(DormandPrince::B);
+    let embedded_majorant = majorant_coefficients(DormandPrince::B_EMBEDDED);
+    // The reciprocal `1/k!` rounds once, so the bound takes one more operation.
+    let unit = rounding_bound(COEFFICIENT_ROUNDED_OPERATIONS + 1.0, f64::EPSILON);
+    let factorials = [1.0, 1.0, 2.0, 6.0, 24.0, 120.0];
+    for (k, factorial) in factorials.into_iter().enumerate() {
+        let expected = 1.0 / factorial;
+        assert!(
+            (primary[k] - expected).abs() <= unit * primary_majorant[k],
+            "primary coefficient {k} is {}, not 1/{k}!",
+            primary[k]
+        );
+        if k <= 4 {
+            assert!(
+                (embedded[k] - expected).abs() <= unit * embedded_majorant[k],
+                "embedded coefficient {k} is {}, not 1/{k}!",
+                embedded[k]
+            );
+        }
+    }
+    let leading = primary[5] - embedded[5];
+    assert!(
+        leading.abs() > unit * (primary_majorant[5] + embedded_majorant[5]),
+        "the estimate must start at z^5 with a nonzero coefficient, got {leading}"
+    );
+}
+
+/// `y_i' = -r_i y_i` over the components of [`RATES`].
+struct LinearDecay;
+
+impl<T: RealField> ExplicitSystem<T> for LinearDecay {
+    type Error = Infallible;
+
+    fn evaluate(
+        &self,
+        _time: Instant<T>,
+        state: &[T],
+        derivative: &mut [T],
+    ) -> Result<(), Self::Error> {
+        for ((slope, value), rate) in derivative.iter_mut().zip(state).zip(RATES) {
+            *slope = -(T::from_f64(rate) * *value);
+        }
+        Ok(())
+    }
+}
+
+/// Every component of the primary result and of the error estimate equals
+/// the independent stability-polynomial value, on a three-component state.
+fn assert_each_component_matches_the_stability_polynomials<T: RealField>() {
+    let scalar = type_name::<T>();
+    let a = <DormandPrince as ExplicitTableau<7>>::A;
+    let primary = chain_coefficients(DormandPrince::B, &a);
+    let embedded = chain_coefficients(DormandPrince::B_EMBEDDED, &a);
+    let primary_majorant = majorant_coefficients(DormandPrince::B);
+    let embedded_majorant = majorant_coefficients(DormandPrince::B_EMBEDDED);
+    let unit = rounding_bound(STEP_ROUNDED_OPERATIONS, T::EPSILON.to_f64())
+        + rounding_bound(REFERENCE_ROUNDED_OPERATIONS, f64::EPSILON);
+
+    let start = Instant::new(Time::from_base(T::from_f64(0.0))).expect("invariant: finite start");
+    let step =
+        StepSize::new(Time::from_base(T::from_f64(STEP))).expect("invariant: positive finite step");
+    let state = INITIAL.map(T::from_f64);
+    let mut output = [T::from_f64(0.0); 3];
+    let mut error = [T::from_f64(0.0); 3];
+    let mut workspace = StepWorkspace::<T, 7>::new(3).expect("invariant: nonzero workspace");
+    let report = step_embedded_into(
+        &LinearDecay,
+        DormandPrince,
+        start,
+        step,
+        &state,
+        EmbeddedOutputs::new(&mut output, &mut error),
+        &mut workspace,
+    )
+    .expect("invariant: linear rates are infallible");
+    assert_eq!(report.evaluations(), 7);
+
+    let mut expected_estimates = [0.0; 3];
+    let components = RATES.into_iter().zip(INITIAL).zip(output).zip(error);
+    for (index, (((rate, initial), result), estimate)) in components.enumerate() {
+        let z = -STEP * rate;
+        let primary_value = stability_polynomial(&primary, z);
+        let expected_result = initial * primary_value;
+        let expected_estimate = initial * (primary_value - stability_polynomial(&embedded, z));
+        let result_bound = unit * stability_polynomial(&primary_majorant, -z) * initial.abs();
+        let estimate_bound = unit
+            * (stability_polynomial(&primary_majorant, -z)
+                + stability_polynomial(&embedded_majorant, -z))
+            * initial.abs();
+
+        assert!(
+            expected_estimate.abs() > estimate_bound,
+            "{scalar}: component {index} reference estimate {expected_estimate} is not above its bound {estimate_bound}"
+        );
+        let result = result.to_f64();
+        assert!(
+            (result - expected_result).abs() <= result_bound,
+            "{scalar}: component {index} result {result} differs from {expected_result} by more than {result_bound}"
+        );
+        let estimate = estimate.to_f64();
+        assert!(
+            (estimate - expected_estimate).abs() <= estimate_bound,
+            "{scalar}: component {index} estimate {estimate} differs from {expected_estimate} by more than {estimate_bound}"
+        );
+        expected_estimates[index] = expected_estimate;
+    }
+    // Distinct reference estimates make an estimate copied between
+    // components detectable, not only one left unwritten.
+    let [first, second, third] = expected_estimates;
+    for (left, right) in [(first, second), (second, third), (first, third)] {
+        assert!(
+            (left - right).abs() > 2.0 * unit * left.abs().max(right.abs()),
+            "{scalar}: reference estimates {left} and {right} are too close to tell apart"
+        );
+    }
+}
+
+#[test]
+fn embedded_estimate_of_a_three_component_state_matches_the_stability_polynomials() {
+    assert_each_component_matches_the_stability_polynomials::<f32>();
+    assert_each_component_matches_the_stability_polynomials::<F32>();
+    assert_each_component_matches_the_stability_polynomials::<f64>();
+    assert_each_component_matches_the_stability_polynomials::<F64>();
 }

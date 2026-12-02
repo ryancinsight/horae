@@ -32,13 +32,6 @@
 - Oracle: ADR 0004 exits and the SemVer and package gates pass at the exact beta, RC and stable revisions.
 - Blocker: release authority for each version and publication; re-open trigger: `horae-stable-critical-features` merged and M-stability closed.
 
-<a id="horae-embedded-step-multicomponent"></a>
-## HORAE-EMBEDDED-STEP-MULTICOMPONENT — Test the error estimate on a multi-component state [patch] — todo
-- priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/embedded.rs`; basis: `6dbe9a1cdb73`.
-- Outcome: `step_embedded_into` is asserted against a closed form on a state of two or more components, so an estimate that skips a component fails.
-- Oracle: a linear system with distinct decay rates per component; each component of the error estimate is nonzero and equals the primary minus embedded result computed independently; a mutant that leaves one estimate component unwritten fails.
-- Existing evidence: every `step_embedded_into` call site in `tests/` and the book is one-dimensional (`embedded.rs`, `adaptive_loop.rs`).
-
 <a id="horae-scalar-scope-reduced-precision"></a>
 ## HORAE-SCALAR-SCOPE-REDUCED-PRECISION — Decide the scalar set the public bounds admit [major] — todo
 - priority: verification; milestone: M-coherence; needs: none; scope: `src/integration`, `src/adaptive`, `docs/book`, `docs/adr/0003-public-provider-boundary.md`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
