@@ -2,7 +2,6 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
-
 <a id="horae-stable-provider-consumer"></a>
 ## HORAE-STABLE-PROVIDER-CONSUMER — Qualify the released provider range with a consuming integrator [major] — todo
 - priority: verification; milestone: M-stability; needs: none; scope: `gap_audit.md`, `examples/provider_boundary.rs`, `tests/main/provider_boundary.rs`; basis: `6dbe9a1cdb73`.
