@@ -368,7 +368,7 @@ dependencies = [
 [[package]]
 name = "melinoe"
 version = "0.10.2"
-source = "git+https://github.com/ryancinsight/melinoe.git#002c7b841440120e21c447cc3435b200aa21a0ac"
+source = "git+https://github.com/ryancinsight/melinoe.git#aa54fb9d198581b84a0b778c7447a0f44de7ccde"
 
 [[package]]
 name = "memchr"
@@ -501,9 +501,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro-crate"
@@ -750,8 +750,8 @@ dependencies = [
 
 [[package]]
 name = "themis-topology"
-version = "0.11.5"
-source = "git+https://github.com/ryancinsight/themis#4ec2fb99b1910a3bc1265f7a5386e99e7f84cdea"
+version = "0.11.6"
+source = "git+https://github.com/ryancinsight/themis#53e5245927a8385708f1796d4a2e46fd3bdcbe00"
 dependencies = [
  "libc",
  "melinoe",
