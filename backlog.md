@@ -52,16 +52,6 @@
 - Evidence: an earlier draft of this item is at `refs/pull/147/head` (horae#147); its review's cases are acceptance cases: IDs deleted and examples added with the whole gates left on `exit:`, or moved to a `standing:` line, must fail.
 - Next: delete the whole cargo gates at `:3` and "full provider gates" at `:5`, since the roadmap does not name them as standing conditions; keep and add only the conditions the Outcome lists; pick the feature and example per milestone from ADR 0004 after the versions are applied.
 
-<a id="horae-embedded-copy-guard"></a>
-## HORAE-EMBEDDED-COPY-GUARD — Separate the reference estimates by the sum of their bounds [patch] — todo
-- priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/embedded.rs`; basis: `ab442bd77bee6a5c5f93358d32cb3940d42582ae`.
-- Outcome: the guard that makes an estimate copied between components detectable fails whenever two components' reference estimates lie within the sum of their two estimate bounds.
-- Finding (read at the basis): the pairwise guard at `tests/main/embedded.rs:398-403` asserts `(left - right).abs() > 2.0 * unit * left.abs().max(right.abs())`, which never forms the components' `estimate_bound` values (computed in the loop above it). Reviewer measurement at f32, not rerun here: threshold 3.94e-6 against a needed 8.15e-3.
-- Derivation: a copy `e_i = e_j = e` passes both components' checks, `|e - r_i| <= b_i` and `|e - r_j| <= b_j`, for some `e` exactly when the two intervals meet, `|r_i - r_j| <= b_i + b_j`; a guard that rules every copy out must therefore demand `|r_i - r_j| > b_i + b_j` (with `r_i = 0, b_i = 1, r_j = 1.5, b_j = 1` the value `e = 1` passes both, while `e_j = 2.5` fails `i`'s check).
-- Oracle: (1) in a copy of the test, change `INITIAL[1]` until the reference estimates of components 0 and 1 are `0.5 * (b_0 + b_1)` apart at f32: today the test passes, after the fix it fails at the guard naming the pair; (2) at the committed fixture the test passes at f32, F32, f64 and F64; (3) `git grep -n "estimate_bound" -- tests/main/embedded.rs` prints a use inside the pairwise loop.
-- Careless fix: raising the literal `2.0` passes (1) for one fixture only; a second fixture with unequal bounds (scale `INITIAL[2]`) and (3) reject it.
-- Next: keep the three bounds in an array beside `expected_estimates` and compare each pair against `bounds[i] + bounds[j]`.
-
 <a id="horae-embedded-bound-docs"></a>
 ## HORAE-EMBEDDED-BOUND-DOCS — Derive the rounding bound and state the rounding of the tableau constants [patch] — todo
 - priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/embedded.rs`; basis: `ab442bd77bee6a5c5f93358d32cb3940d42582ae`.
