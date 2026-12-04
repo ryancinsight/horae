@@ -2,6 +2,9 @@
 
 - Status: Accepted
 - Date: 2026-11-09
+- Revised: 2026-12-04, planned versions M-coherence 0.2.3 to 0.5.0 and
+  M-stability 0.3.0 to 0.6.0: successive minors above the latest tag `v0.4.0`
+  and the manifest `0.4.0`, so a 0.x break (a new minor) fits M-coherence.
 - Class: `[arch]` `[minor]`
 
 ## Context
@@ -17,9 +20,9 @@ to 1.0.
 
 Adopt a three-milestone ladder to 1.0 recorded in `backlog/milestones.md`:
 
-- **M-coherence** (0.2.3): resolve provider-boundary/range and open correctness
+- **M-coherence** (0.5.0): resolve provider-boundary/range and open correctness
   or verification items with landed, independently reviewable evidence.
-- **M-stability** (0.3.0): deliver stable integration contracts and consumer
+- **M-stability** (0.6.0): deliver stable integration contracts and consumer
   coherence against current stack providers with full gates.
 - **M-1.0** (1.0.0): release-ready (authority-gated): documented API, examples,
   semver and package gates passing, and no open correctness items.
