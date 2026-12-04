@@ -41,15 +41,6 @@
 - Oracle: either [major] (recommended): the bounds narrow to `RealField` and a `compile_fail` doctest instantiating `step_embedded_into` at `eunomia::F16` fails to compile; or [patch]: the march and controller tests instantiate every admitted format with tolerances derived per format. Either way the book and ADR 0003 state the same set.
 - Next: read the resolved Eunomia `RealField` and `FloatElement` impl lists, then take the narrowing option unless a consumer needs a reduced format.
 
-<a id="horae-march-tableau-mutants"></a>
-## HORAE-MARCH-TABLEAU-MUTANTS — Align the adaptive march and its comment with the tableau mutants it kills [patch] — todo
-- priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/adaptive_march.rs`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
-- Outcome: the adaptive march and its comment agree: it either kills a wrong Dormand-Prince coefficient at every scalar it runs, through a named added assertion or a derived f32 absolute tolerance, or its comment names only the defect classes it kills.
-- Finding (reviewer mutation runs at `6e517cc`, not rerun here): `a[5][4]` `-5103.0 / 18656.0` to `5103.0 / 18656.0` (`src/integration/tableau/methods.rs:81`) and `B[0]` `35.0 / 384.0` to `35.0 / 385.0` (`:96`) pass `adaptive_march` at all four scalars, and `a[2][1]` `9.0 / 40.0` to `9.0 / 41.0` (`:65`) passes at f32 and F32 (deviation 1.483e-6 against bound 5.576e-6); other tests in the `main` harness (adaptive_loop, embedded, fixed_step, order_of_accuracy) kill the first two.
-- Finding (read): `single.absolute_tolerance = 1.0e-6` (`tests/main/adaptive_march.rs`, `a_rejected_trial_...`) has no derivation, and the comment at `:345-347` ("close enough to the deviation to expose a stage-coupling defect") is contradicted by those survivors.
-- Oracle: either each of the three mutants fails `adaptive_march` at f32, F32, f64 and F64 through a named added assertion or a derived f32 absolute tolerance, with the march still rejecting after an accept (a tolerance change alone may not kill the `B[0]` mutant, which the error estimate also sees; underived); or the comment at `:345-347` names only the defect classes the march kills and records which `main` tests kill the survivors.
-- Next: derive the f32 absolute tolerance, then run the three mutants to choose the path.
-
 <a id="horae-ladder-planned-versions"></a>
 ## HORAE-LADDER-PLANNED-VERSIONS — Plan milestone versions above the latest release [patch] — todo
 - priority: verification; milestone: M-coherence; needs: none; scope: `backlog/milestones.md`, `docs/adr/0004-release-scope-1-0.md`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
@@ -91,9 +82,9 @@
 ## HORAE-MARCH-SMALLEST-NORMAL — Take the march's smallest normal value from the scalar [patch] — blocked
 - priority: verification; milestone: M-coherence; needs: none; scope: `tests/main/adaptive_march.rs`; basis: `056714220c0a798de5281bafcd38fb34fe988df3`.
 - Outcome: the generic march obtains the smallest positive normal value of `T` from the scalar, not from per-width data in `Parameters`.
-- Finding (read): `Parameters::smallest_normal` (`tests/main/adaptive_march.rs:55-56`) is set per width (`:393` `f64::from(f32::MIN_POSITIVE)`, `:398` `f64::MIN_POSITIVE`) and feeds `stall_limit` (`:149-152`, `:195`), because `RealField` of Eunomia 0.12.1 (`src/traits/field.rs:17-31`: PI, TAU, FRAC_PI_2, E, LN_2, SQRT_2, EPSILON) has no such constant; its `:50` reads "Not the smallest positive normal value (`MIN_POSITIVE`)". Eunomia origin/main `f4f6da2` has the same `field.rs:17-31`, and `git grep -n -i -E "MIN_POSITIVE|min_normal|smallest|least positive|tiny" -- crates/eunomia/src/traits` hits only doc comments.
+- Finding (read): `Parameters::smallest_normal` (`tests/main/adaptive_march.rs:55-56`) is set per width (`:417` `f64::from(f32::MIN_POSITIVE)`, `:422` `f64::MIN_POSITIVE`) and feeds `stall_limit` (`:149-152`, `:195`), because `RealField` of Eunomia 0.12.1 (`src/traits/field.rs:17-31`: PI, TAU, FRAC_PI_2, E, LN_2, SQRT_2, EPSILON) has no such constant; its `:50` reads "Not the smallest positive normal value (`MIN_POSITIVE`)". Eunomia origin/main `f4f6da2` has the same `field.rs:17-31`, and `git grep -n -i -E "MIN_POSITIVE|min_normal|smallest|least positive|tiny" -- crates/eunomia/src/traits` hits only doc comments.
 - Blocker: Eunomia exposes no smallest-positive-normal constant on its field traits; re-open trigger: a Eunomia release that does, resolved in this repository's lock.
-- Oracle: `git grep -n -E "(f32|f64)::MIN_POSITIVE" -- tests/main/adaptive_march.rs` prints lines 393 and 398 today and nothing after, `Parameters` (`:52-57`) has no smallest-normal field, no loop in the test derives the value, no test-local trait supplies it per width, and the value comes from the Eunomia constant resolved in the lock; `cargo nextest run --workspace -E "test(adaptive_march)"` passes at f32, F32, f64 and F64.
+- Oracle: `git grep -n -E "(f32|f64)::MIN_POSITIVE" -- tests/main/adaptive_march.rs` prints lines 417 and 422 today and nothing after, `Parameters` (`:52-57`) has no smallest-normal field, no loop in the test derives the value, no test-local trait supplies it per width, and the value comes from the Eunomia constant resolved in the lock; `cargo nextest run --workspace -E "test(adaptive_march)"` passes at f32, F32, f64 and F64.
 - Next: replace the field with the scalar's constant once the release is locked.
 
 <a id="h-civil-time-001"></a>

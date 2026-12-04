@@ -413,9 +413,30 @@ fn assert_solution_is_certified<T: RealField>(march: &March<T>) {
     // `rho` is `ROUNDED_OPERATIONS` units of `EPSILON / 2` at
     // `|y_k| + |y_k+1|` (hypothesis: partial sums and stage states stay below
     // that scale, and each stage's weighted contribution `h |b_i| |k_i|` stays
-    // below it), damped the same way. The bound is derived, and the damping
-    // keeps it close enough to the deviation to expose a stage-coupling
-    // defect.
+    // below it), damped the same way.
+    //
+    // The bound is derived from the tolerances, so it is not tight: a defect
+    // is killed here only when it moves the end state by more than the bound.
+    // Three wrong Dormand--Prince coefficients, applied one at a time to
+    // `src/integration/tableau/methods.rs`, show where that line falls.
+    // `a[2][1]` from 9/40 to 9/41 fails this march at `f64` and `F64` and
+    // passes it at `f32` and `F32`; `a[5][4]` with its sign flipped and `B[0]`
+    // from 35/384 to 35/385 pass it at every scalar. Other tests of the `main`
+    // harness kill all three:
+    // - `fixed_step`: both refinement tests;
+    // - `order_of_accuracy::dormand_prince_recovers_its_declared_fifth_order`;
+    // - `embedded::reference_polynomials_satisfy_the_order_conditions`;
+    // - `adaptive_loop::a_real_error_estimate_drives_the_step_down_until_the_controller_accepts`,
+    //   and for `a[5][4]` and `B[0]` also
+    //   `adaptive_loop::a_step_the_controller_accepts_stays_accepted_when_it_is_re_taken`;
+    // - for `B[0]` also the two `embedded` tests of the coefficient sums and
+    //   the final-stage identity.
+    // Two defects outside the tableau do fail this march: a controller that
+    // halves the normalized error (the quotient by twice the tolerance), and
+    // `Instant::advance` adding the step twice. A controller whose suggested
+    // scale drops the safety factor does not; only
+    // `adaptive_loop::a_real_error_estimate_drives_the_step_down_until_the_controller_accepts`
+    // fails for it. The march does not pin the tableau.
     //
     // The state is widened to `f64` exactly, and the closed form is the `f64`
     // `exp`, within an `f64` ulp, which is far below the bound of every scalar.
@@ -564,6 +585,9 @@ fn a_rejected_trial_leaves_the_march_where_it_was_and_the_retry_is_clean() {
     // Every scalar runs and each failure names its scalar, so a defect that
     // one width hides is reported from the others rather than lost behind
     // the first panic.
+    // The tolerances are inputs of the march, chosen rather than derived: each
+    // asserted bound is derived from the values the controller holds, and
+    // `march` asserts that the relative tolerance clears the roundoff floor.
     let single = Parameters {
         absolute_tolerance: 1.0e-6,
         relative_tolerance: 1.0e-4,
