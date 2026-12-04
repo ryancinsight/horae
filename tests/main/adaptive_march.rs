@@ -187,6 +187,8 @@ fn trial<T: RealField>(
         bits(start_value),
         "a trial from {start_value:?} reported another start instant"
     );
+    // `Instant::advance` adding the step twice fails here, not at the
+    // deviation bound.
     assert_eq!(
         bits(end),
         bits(start_value + step_value),
@@ -300,6 +302,8 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
         let report = controller
             .assess::<ORDER>(step, error[0], primary[0])
             .expect("invariant: finite observation");
+        // A controller that halves the normalized error (the quotient by twice
+        // the tolerance) fails here, not at the deviation bound.
         // The controller's normalization from first principles: the estimate
         // over `atol + rtol |y|`, evaluated here in `f64` from the exactly
         // widened inputs. The controller rounds its fused tolerance and its
@@ -340,6 +344,10 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
             // change it (the type guarantees this; no assertion tests it).
             // The mutable carry-over is the workspace the rejected trial
             // dirtied, which the comparison below tests.
+            // A controller whose suggested scale drops the safety factor still
+            // passes this assertion and the march; only
+            // `adaptive_loop::a_real_error_estimate_drives_the_step_down_until_the_controller_accepts`
+            // fails for it.
             let retry_value = *report.suggested_step().as_time().as_base();
             assert!(
                 retry_value < step_value,
@@ -423,7 +431,8 @@ fn assert_solution_is_certified<T: RealField>(march: &March<T>) {
     // passes it at `f32` and `F32`; `a[5][4]` with its sign flipped and `B[0]`
     // from 35/384 to 35/385 pass it at every scalar. Other tests of the `main`
     // harness kill all three:
-    // - `fixed_step`: both refinement tests;
+    // - `fixed_step::refinement_recovers_each_tableau_order_against_closed_form_solution`
+    //   and `fixed_step::refinement_recovers_each_tableau_order_for_time_dependent_solution`;
     // - `order_of_accuracy::dormand_prince_recovers_its_declared_fifth_order`;
     // - `embedded::reference_polynomials_satisfy_the_order_conditions`;
     // - `adaptive_loop::a_real_error_estimate_drives_the_step_down_until_the_controller_accepts`,
@@ -431,12 +440,9 @@ fn assert_solution_is_certified<T: RealField>(march: &March<T>) {
     //   `adaptive_loop::a_step_the_controller_accepts_stays_accepted_when_it_is_re_taken`;
     // - for `B[0]` also the two `embedded` tests of the coefficient sums and
     //   the final-stage identity.
-    // Two defects outside the tableau do fail this march: a controller that
-    // halves the normalized error (the quotient by twice the tolerance), and
-    // `Instant::advance` adding the step twice. A controller whose suggested
-    // scale drops the safety factor does not; only
-    // `adaptive_loop::a_real_error_estimate_drives_the_step_down_until_the_controller_accepts`
-    // fails for it. The march does not pin the tableau.
+    // The march does not pin the tableau. Defects outside the tableau that
+    // this march kills fail it at other assertions, named where they sit: the
+    // normalization check in `march` and the end-instant check in `trial`.
     //
     // The state is widened to `f64` exactly, and the closed form is the `f64`
     // `exp`, within an `f64` ulp, which is far below the bound of every scalar.
@@ -585,9 +591,10 @@ fn a_rejected_trial_leaves_the_march_where_it_was_and_the_retry_is_clean() {
     // Every scalar runs and each failure names its scalar, so a defect that
     // one width hides is reported from the others rather than lost behind
     // the first panic.
-    // The tolerances are inputs of the march, chosen rather than derived: each
-    // asserted bound is derived from the values the controller holds, and
-    // `march` asserts that the relative tolerance clears the roundoff floor.
+    // The tolerances are inputs of the march, chosen rather than derived. The
+    // deviation bound and the noise-floor assertion in `march` derive from the
+    // tolerances the controller holds; the stall bound derives from
+    // `smallest_normal`, which the controller never receives.
     let single = Parameters {
         absolute_tolerance: 1.0e-6,
         relative_tolerance: 1.0e-4,
