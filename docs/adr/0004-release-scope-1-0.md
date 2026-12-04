@@ -9,7 +9,7 @@
 
 ## Context
 
-Horae (`horae-time` 0.2.2) provides typed simulation time and integration
+Horae (`horae-time` 0.4.0) provides typed simulation time and integration
 policy for the Atlas stack. The backlog contains blocked provider-boundary and
 correctness-coherence items (`H-PROVIDER-RANGE-20261019`,
 `H-ADAPT-ORDER-RANGE-001`, `H-PROVIDER-BOUNDARY-001`) and in-progress
