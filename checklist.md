@@ -1,5 +1,8 @@
 # Horae checklist
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 ## Stable release checklist
 
 Basis `935bea71a799`, representative manifest `horae-time 0.4.0`. Target 1.0.0. Remaining entries: [provider consumer](backlog.md#horae-stable-provider-consumer), [step atomicity](backlog.md#horae-stable-step-atomicity), [critical features](backlog.md#horae-stable-critical-features), [freeze](backlog.md#horae-stable-freeze).
