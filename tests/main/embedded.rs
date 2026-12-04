@@ -333,6 +333,56 @@ impl<T: RealField> ExplicitSystem<T> for LinearDecay {
     }
 }
 
+/// The first pair of components whose reference estimates `r_i`, `r_j` lie
+/// within the sum of their estimate bounds `b_i`, `b_j`, if any.
+///
+/// An estimate `e` copied from one component to the other passes both
+/// components' checks `|e - r_i| <= b_i` and `|e - r_j| <= b_j` exactly when
+/// the intervals `r +- b` meet, that is when `|r_i - r_j| <= b_i + b_j`. A
+/// fixture is therefore able to expose every copy only if it has no such pair.
+fn first_copyable_pair(
+    reference_estimates: [f64; 3],
+    estimate_bounds: [f64; 3],
+) -> Option<(usize, usize)> {
+    [(0, 1), (1, 2), (0, 2)].into_iter().find(|&(i, j)| {
+        (reference_estimates[i] - reference_estimates[j]).abs()
+            <= estimate_bounds[i] + estimate_bounds[j]
+    })
+}
+
+/// Hand-derived cases for [`first_copyable_pair`].
+///
+/// With `r_i = 0`, `b_i = 1`, `r_j = 1.5`, `b_j = 1` the copy `e = 1` passes
+/// both checks, so the pair is reported; at `r_j = 2.5` the copy fails the
+/// check of component `i`, so it is not. Equal intervals touching at
+/// `|r_i - r_j| = b_i + b_j` still admit `e = 1`, so the boundary is reported.
+/// Distances of 1.5 and 1.2 exceed the bound of one component, or of both,
+/// but not the sum, which separates the sum from either bound alone. The last
+/// two cases relate only the third pair, and order the references so that the
+/// difference `r_i - r_j` is negative.
+#[test]
+fn a_pair_is_copyable_exactly_when_its_intervals_meet() {
+    let unit_bounds = [1.0; 3];
+    assert_eq!(
+        first_copyable_pair([0.0, 1.5, 10.0], unit_bounds),
+        Some((0, 1))
+    );
+    assert_eq!(
+        first_copyable_pair([0.0, 2.0, 10.0], unit_bounds),
+        Some((0, 1))
+    );
+    assert_eq!(first_copyable_pair([0.0, 2.5, 10.0], unit_bounds), None);
+    assert_eq!(
+        first_copyable_pair([0.0, 1.2, 10.0], [0.25, 1.0, 1.0]),
+        Some((0, 1))
+    );
+    assert_eq!(
+        first_copyable_pair([0.0, 10.0, 0.5], unit_bounds),
+        Some((0, 2))
+    );
+    assert_eq!(first_copyable_pair([0.0, 5.0, 10.0], unit_bounds), None);
+}
+
 /// Every component of the primary result and of the error estimate equals
 /// the independent stability-polynomial value, on a three-component state.
 fn assert_each_component_matches_the_stability_polynomials<T: RealField>() {
@@ -365,6 +415,7 @@ fn assert_each_component_matches_the_stability_polynomials<T: RealField>() {
     assert_eq!(report.evaluations(), 7);
 
     let mut expected_estimates = [0.0; 3];
+    let mut estimate_bounds = [0.0; 3];
     let components = RATES.into_iter().zip(INITIAL).zip(output).zip(error);
     for (index, (((rate, initial), result), estimate)) in components.enumerate() {
         let z = -STEP * rate;
@@ -392,16 +443,13 @@ fn assert_each_component_matches_the_stability_polynomials<T: RealField>() {
             "{scalar}: component {index} estimate {estimate} differs from {expected_estimate} by more than {estimate_bound}"
         );
         expected_estimates[index] = expected_estimate;
+        estimate_bounds[index] = estimate_bound;
     }
-    // Distinct reference estimates make an estimate copied between
-    // components detectable, not only one left unwritten.
-    let [first, second, third] = expected_estimates;
-    for (left, right) in [(first, second), (second, third), (first, third)] {
-        assert!(
-            (left - right).abs() > 2.0 * unit * left.abs().max(right.abs()),
-            "{scalar}: reference estimates {left} and {right} are too close to tell apart"
-        );
-    }
+    assert_eq!(
+        first_copyable_pair(expected_estimates, estimate_bounds),
+        None,
+        "{scalar}: reference estimates {expected_estimates:?} are within the sum of their bounds {estimate_bounds:?}, so a copied estimate would pass"
+    );
 }
 
 #[test]
