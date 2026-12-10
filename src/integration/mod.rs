@@ -11,6 +11,8 @@
 //! [`ImplicitMethod`]; the method argument does not yet select behaviour.
 
 mod error;
+pub mod partitioned;
+
 mod implicit;
 mod report;
 mod stepper;
