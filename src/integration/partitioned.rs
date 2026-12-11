@@ -3,7 +3,7 @@
 use aequitas::systems::si::quantities::Time;
 use eunomia::FloatElement;
 
-use crate::time::StepSize;
+use crate::time::{Instant, StepSize};
 
 /// An autonomous partitioned system; each subflow holds the other field fixed.
 /// A failed stage may leave partially advanced state: restore before retrying.
@@ -38,9 +38,71 @@ pub trait PartitionedSystem<T: FloatElement> {
 
 /// Opt-in contract: the subflows are exact, reversible, autonomous, separable
 /// and composable within each partition. Not for driven or dissipative flows.
+///
+/// ```compile_fail,E0277
+/// use horae::integration::partitioned::{PartitionedSystem, yoshida4_step};
+/// use horae::time::StepSize;
+///
+/// fn without_reversibility<S: PartitionedSystem<f64>>(
+///     system: &mut S, primal: &mut S::Primal, dual: &mut S::Dual, step: StepSize,
+/// ) {
+///     let _ = yoshida4_step(system, primal, dual, step);
+/// }
+/// ```
 pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 
-/// Advance integer-time primal and preceding half-time dual by one step.
+/// The four representable instants of a fixed-step kick-drift update.
+///
+/// Prescribed dual forcing is sampled at `primal_before`; prescribed primal
+/// forcing is sampled at `dual_after`. The field owner decides how to
+/// integrate those terms. Horae does not sample sources or split their action.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StaggeredTimes<T = f64> {
+    /// Time of the input primal and the center of the kick.
+    pub primal_before: Instant<T>,
+    /// Time of the input dual.
+    pub dual_before: Instant<T>,
+    /// Time of the output dual and the center of the drift.
+    pub dual_after: Instant<T>,
+    /// Time of the output primal.
+    pub primal_after: Instant<T>,
+}
+
+impl<T: FloatElement> StaggeredTimes<T> {
+    /// Form the times for a fixed step at an integer-time primal instant.
+    ///
+    /// # Errors
+    /// Rejects nonfinite or collapsed stage times and a half-step that is not
+    /// exactly representable in the chosen scalar.
+    pub fn new(
+        primal_before: Instant<T>,
+        step: StepSize<T>,
+    ) -> Result<Self, CompositionError<core::convert::Infallible>> {
+        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
+        let time = primal_before.into_time();
+        let at = |value| Instant::new(value).map_err(|_| CompositionError::InvalidSubstep);
+        let dual_before = at(time - half)?;
+        let dual_after = at(time + half)?;
+        let primal_after = at(time + step.into_time())?;
+        if !(dual_before < primal_before && primal_before < dual_after && dual_after < primal_after)
+        {
+            return Err(CompositionError::InvalidSubstep);
+        }
+        Ok(Self {
+            primal_before,
+            dual_before,
+            dual_after,
+            primal_after,
+        })
+    }
+}
+
+/// Advance integer-time primal and preceding half-time dual by one fixed step.
+///
+/// Both fields must already agree with this step’s staggering. Changing
+/// `step` without recentering the dual field changes the physical interval the
+/// kick should span; this kernel never silently retimes a staggered field.
+/// See [`StaggeredTimes`] for forcing sample times.
 /// # Errors
 /// Propagates the consumer's stage error.
 #[inline]
@@ -57,10 +119,16 @@ pub fn staggered_step<T: FloatElement, S: PartitionedSystem<T>>(
 /// Errors from a composition step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompositionError<E> {
-    /// A signed substep is nonfinite or underflows to zero.
+    /// A signed substep or stage time is not representable at valid precision.
     InvalidSubstep,
     /// The consumer rejected a stage.
     System(E),
+}
+
+fn exact_half<T: FloatElement>(step: StepSize<T>) -> Option<Time<T>> {
+    let duration = *step.as_time().as_base();
+    let half = duration * T::from_f64(0.5);
+    (half > T::ZERO && half + half == duration).then_some(Time::from_base(half))
 }
 
 /// Symmetric kick-drift-kick for synchronized fields.
@@ -73,11 +141,7 @@ pub fn verlet_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
     dual: &mut S::Dual,
     step: StepSize<T>,
 ) -> Result<(), CompositionError<S::Error>> {
-    let substep = *step.as_time().as_base() * T::from_f64(0.5);
-    if !substep.is_finite() || substep == T::from_f64(0.0) {
-        return Err(CompositionError::InvalidSubstep);
-    }
-    let half = Time::from_base(substep);
+    let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
     system
         .kick(primal, dual, half)
         .map_err(CompositionError::System)?;
@@ -100,43 +164,85 @@ pub fn yoshida4_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
     dual: &mut S::Dual,
     step: StepSize<T>,
 ) -> Result<(), CompositionError<S::Error>> {
-    let w1 = T::from_f64(1.351_207_191_959_657_8);
-    let w0 = T::from_f64(1.0) - w1 - w1;
-    let half = T::from_f64(0.5);
-    let duration = *step.as_time().as_base();
-    let [k1, k2, d1, d2] = [
-        duration * (w1 * half),
-        duration * ((w1 + w0) * half),
-        duration * w1,
-        duration * w0,
-    ];
-    if [k1, k2, d1, d2]
-        .iter()
-        .any(|substep| !substep.is_finite() || *substep == T::from_f64(0.0))
-    {
-        return Err(CompositionError::InvalidSubstep);
+    Yoshida4Step::new(step)
+        .ok_or(CompositionError::InvalidSubstep)?
+        .advance(system, primal, dual)
+}
+
+/// Validated, reusable fourth-order composition for a fixed step.
+///
+/// The grid solver can prepare this once and reuse it until its timestep
+/// changes, without repeating stage-range checks in the stepping loop.
+#[derive(Debug, Clone, Copy)]
+pub struct Yoshida4Step<T: FloatElement = f64> {
+    stages: [Time<T>; 4],
+}
+
+impl<T: FloatElement> Yoshida4Step<T> {
+    /// Validate the four distinct signed stage durations.
+    ///
+    /// Returns `None` if any duration is nonfinite, vanishes, or loses
+    /// additional precision from subnormal rounding.
+    #[must_use]
+    pub fn new(step: StepSize<T>) -> Option<Self> {
+        let outer = T::from_f64(1.351_207_191_959_657_8);
+        let inner = T::ONE - outer - outer;
+        let half = T::from_f64(0.5);
+        let duration = *step.as_time().as_base();
+        let weights = [outer * half, (outer + inner) * half, outer, inner];
+        let stages = weights.map(|weight| duration * weight);
+        let shift = -duration.binary_exponent()?;
+        let normal_duration = duration.scale_binary(shift);
+        // In the normal range, a common power-of-two scaling commutes with
+        // rounding. At underflow, this is not guaranteed; refuse an extra
+        // narrowing that would distort one partition's clock.
+        if stages.into_iter().zip(weights).any(|(substep, weight)| {
+            !substep.is_finite()
+                || substep == T::ZERO
+                || substep.scale_binary(shift) != normal_duration * weight
+        }) {
+            return None;
+        }
+        Some(Self {
+            stages: stages.map(Time::from_base),
+        })
     }
-    system
-        .kick(primal, dual, Time::from_base(k1))
-        .map_err(CompositionError::System)?;
-    system
-        .drift(primal, dual, Time::from_base(d1))
-        .map_err(CompositionError::System)?;
-    system
-        .kick(primal, dual, Time::from_base(k2))
-        .map_err(CompositionError::System)?;
-    system
-        .drift(primal, dual, Time::from_base(d2))
-        .map_err(CompositionError::System)?;
-    system
-        .kick(primal, dual, Time::from_base(k2))
-        .map_err(CompositionError::System)?;
-    system
-        .drift(primal, dual, Time::from_base(d1))
-        .map_err(CompositionError::System)?;
-    system
-        .kick(primal, dual, Time::from_base(k1))
-        .map_err(CompositionError::System)
+
+    /// Advance synchronized fields with four kicks and three drifts.
+    ///
+    /// # Errors
+    /// Propagates the first consumer stage error. Earlier stages may already
+    /// have changed state, which the caller must restore before retrying.
+    #[inline]
+    pub fn advance<S: ReversiblePartitionedSystem<T>>(
+        &self,
+        system: &mut S,
+        primal: &mut S::Primal,
+        dual: &mut S::Dual,
+    ) -> Result<(), CompositionError<S::Error>> {
+        let [outer_kick, inner_kick, outer_drift, inner_drift] = self.stages;
+        system
+            .kick(primal, dual, outer_kick)
+            .map_err(CompositionError::System)?;
+        system
+            .drift(primal, dual, outer_drift)
+            .map_err(CompositionError::System)?;
+        system
+            .kick(primal, dual, inner_kick)
+            .map_err(CompositionError::System)?;
+        system
+            .drift(primal, dual, inner_drift)
+            .map_err(CompositionError::System)?;
+        system
+            .kick(primal, dual, inner_kick)
+            .map_err(CompositionError::System)?;
+        system
+            .drift(primal, dual, outer_drift)
+            .map_err(CompositionError::System)?;
+        system
+            .kick(primal, dual, outer_kick)
+            .map_err(CompositionError::System)
+    }
 }
 
 #[cfg(test)]
