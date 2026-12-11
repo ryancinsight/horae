@@ -187,3 +187,55 @@ fn half_overflow_midpoint_retains_inward_rounded_endpoint() {
         F16::from_f32(65504.0),
     );
 }
+
+fn finite_only_case(epoch: f32, step: f32, advance: bool, expected: Option<f32>) {
+    use eunomia::F8;
+    use horae::integration::partitioned::CompositionError;
+
+    let _trace = test_trace();
+    let time = |value| Time::from_base(F8::from_f32(value));
+    let (epoch, step) = tracing::info_span!("arrange").in_scope(|| {
+        (
+            Instant::new(time(epoch)).expect("finite epoch"),
+            StepSize::new(time(step)).expect("positive step"),
+        )
+    });
+    let result = tracing::info_span!("act").in_scope(|| {
+        let initial = StaggeredTimes::new(epoch, step);
+        if advance {
+            initial.and_then(StaggeredTimes::next_window)
+        } else {
+            initial
+        }
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    if let Some(expected) = expected {
+        let valid = result.expect("exact cap remains valid");
+        let endpoint = if advance {
+            valid.primal_after()
+        } else {
+            valid.dual_before()
+        };
+        assert_eq!(endpoint.into_time(), time(expected));
+    } else {
+        assert_eq!(result, Err(CompositionError::InvalidSubstep));
+    }
+}
+
+#[test]
+fn finite_only_clock_rejects_saturated_positive_endpoint() {
+    finite_only_case(-16.0, 128.0, true, Some(240.0));
+    finite_only_case(-18.0, 128.0, true, Some(240.0)); // 238 is inside the range.
+    finite_only_case(-44.0, 144.0, true, None); // 244 exceeds the cap.
+    // The exact next endpoint is 336, not the finite cap 240.
+    finite_only_case(-112.0, 224.0, true, None);
+}
+
+#[test]
+fn finite_only_clock_rejects_saturated_initial_negative_half() {
+    finite_only_case(-176.0, 128.0, false, Some(-240.0));
+    finite_only_case(-224.0, 28.0, false, Some(-240.0)); // Exact -238.
+    finite_only_case(-224.0, 40.0, false, None); // Exact -244.
+    // The exact initial dual is -256, not the finite cap -240.
+    finite_only_case(-192.0, 128.0, false, None);
+}

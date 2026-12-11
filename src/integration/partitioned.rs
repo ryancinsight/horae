@@ -115,15 +115,18 @@ impl<T: FloatElement> StaggeredTimes<T> {
     /// Form the times for a fixed step at an integer-time primal instant.
     ///
     /// # Errors
-    /// Rejects nonfinite or collapsed stage times and a half-step that is not
-    /// exactly representable in the chosen scalar.
+    /// Rejects nonfinite or collapsed stage times, finite-only saturation,
+    /// and a half-step that is not exactly representable in the chosen scalar.
     pub fn new(
         primal_before: Instant<T>,
         step: StepSize<T>,
     ) -> Result<Self, CompositionError<core::convert::Infallible>> {
-        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
-        let dual_before = Instant::new(primal_before.into_time() - half)
-            .map_err(|_| CompositionError::InvalidSubstep)?;
+        exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
+        let dual_before = project_affine(
+            primal_before,
+            *step.as_time().as_base(),
+            T::Accumulator::from_f64(-0.5),
+        )?;
         Self::from_carried(primal_before, step, 0, primal_before, dual_before)
     }
 
@@ -132,9 +135,10 @@ impl<T: FloatElement> StaggeredTimes<T> {
     /// rounded its previous timestamp.
     ///
     /// # Errors
-    /// Rejects exhausted step indices, nonfinite or collapsed times, and a
-    /// half-index no longer distinguishable in the scalar accumulator. An
-    /// ambiguous residual at a reduced-precision midpoint is also rejected.
+    /// Rejects exhausted step indices, nonfinite or collapsed times,
+    /// finite-only saturation, and a half-index no longer distinguishable in
+    /// the scalar accumulator. An ambiguous reduced-precision residual is
+    /// also rejected when it could determine the rounded result.
     pub fn next_window(self) -> Result<Self, CompositionError<core::convert::Infallible>> {
         let index = self
             .index
@@ -205,6 +209,14 @@ fn project_time<T: FloatElement>(
     } else {
         count
     };
+    project_affine(epoch, duration, coefficient)
+}
+
+fn project_affine<T: FloatElement>(
+    epoch: Instant<T>,
+    duration: T,
+    coefficient: T::Accumulator,
+) -> Result<Instant<T>, CompositionError<core::convert::Infallible>> {
     let duration = duration.to_accumulator();
     let epoch = epoch.into_time().into_base().to_accumulator();
     let absolute = duration.scalar_fmadd(coefficient, epoch);
@@ -222,6 +234,24 @@ fn narrow_clock_time<T: FloatElement>(
     coefficient: T::Accumulator,
     epoch: T::Accumulator,
 ) -> Option<T> {
+    // Eunomia's reduction identity is +infinity for IEEE types, but
+    // the saturation cap for finite-only types. Do not let narrowing a
+    // finite-only clock silently manufacture a timestamp at that cap.
+    if T::MAX_VALUE.is_finite() {
+        let cap = T::MAX_VALUE.to_accumulator();
+        if absolute.abs() > cap {
+            return None;
+        }
+        if absolute.abs() == cap {
+            let direction = midpoint_direction(absolute, duration, coefficient, epoch)?;
+            if (absolute > T::Accumulator::ZERO && direction == Ordering::Greater)
+                || (absolute < T::Accumulator::ZERO && direction == Ordering::Less)
+            {
+                return None;
+            }
+        }
+    }
+
     let nearest = T::from_accumulator(absolute);
     let chosen = nearest.to_accumulator();
     if absolute == chosen {
