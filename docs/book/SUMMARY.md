@@ -6,6 +6,7 @@
   - [Example: Ordered Decay](examples/ordered_decay.md)
 - [3. Dormand--Prince Embedded Pair](rk5.md)
 - [4. Adaptive Control](adaptive.md)
+- [Partitioned and staggered systems](partitioned.md)
 # Part II -- Events and Subcycling
 - [5. Event Schedules](events.md)
 - [6. Subcycle Plans](subcycling.md)

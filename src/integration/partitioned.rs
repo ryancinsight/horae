@@ -1,4 +1,4 @@
-//! Allocation-free autonomous partitioned time integration.
+//! Allocation-free autonomous and prescribed-time partitioned integration.
 
 use aequitas::systems::si::quantities::Time;
 use eunomia::FloatElement;
@@ -6,7 +6,9 @@ use eunomia::FloatElement;
 use crate::time::{Instant, StepSize};
 
 mod clock_projection;
+mod prescribed;
 use clock_projection::{project_affine, project_time};
+pub use prescribed::PrescribedStaggeredSystem;
 
 /// An autonomous partitioned system; each subflow holds the other field fixed.
 /// A failed stage may leave partially advanced state: restore before retrying.
@@ -57,8 +59,9 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// One window of a fixed-step kick-drift clock.
 ///
 /// Prescribed dual forcing is sampled at `primal_before`; prescribed primal
-/// forcing is sampled at `dual_after`. The field owner decides how to
-/// integrate those terms. Horae does not sample sources or split their action.
+/// forcing is sampled at `dual_after`. Use [`Self::advance_prescribed`] to pass
+/// these times and the clock's step together. The field owner decides how to
+/// integrate the forcing; Horae never samples a source itself.
 /// Advance with [`Self::next_window`] to carry the output timestamps into the next
 /// window. Re-anchoring from a rounded output would change the stored dual time.
 /// A fused affine projection in the scalar's accumulator keeps cancellation

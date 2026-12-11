@@ -1,9 +1,10 @@
 //! Public clock-law tests for the partitioned integration seam.
 use aequitas::systems::si::quantities::Time;
 use horae::integration::partitioned::{
-    CompositionError, PartitionedSystem, ReversiblePartitionedSystem, verlet_step, yoshida4_step,
+    CompositionError, PartitionedSystem, PrescribedStaggeredSystem, ReversiblePartitionedSystem,
+    StaggeredTimes, verlet_step, yoshida4_step,
 };
-use horae::time::StepSize;
+use horae::time::{Instant, StepSize};
 
 fn test_trace() -> tracing::subscriber::DefaultGuard {
     tracing::subscriber::set_default(
@@ -65,28 +66,37 @@ fn composition_does_not_let_rounded_subnormal_clocks_disagree() {
     }
 }
 
-struct PrescribedMidpointSource {
-    kick_time: Time,
-    drift_time: Time,
-}
-impl PartitionedSystem<f64> for PrescribedMidpointSource {
+struct PrescribedMidpointSource;
+impl PrescribedStaggeredSystem<f64> for PrescribedMidpointSource {
     type Primal = f64;
     type Dual = f64;
     type Error = core::convert::Infallible;
-    fn kick(&mut self, _: &f64, dual: &mut f64, h: Time) -> Result<(), Self::Error> {
-        *dual += *h.as_base() * *self.kick_time.as_base();
+
+    fn kick_at(
+        &mut self,
+        _: &f64,
+        dual: &mut f64,
+        center: Instant,
+        h: Time,
+    ) -> Result<(), Self::Error> {
+        *dual += *h.as_base() * center.into_time().into_base();
         Ok(())
     }
-    fn drift(&mut self, primal: &mut f64, _: &f64, h: Time) -> Result<(), Self::Error> {
-        *primal += *h.as_base() * 2.0 * *self.drift_time.as_base();
+
+    fn drift_at(
+        &mut self,
+        primal: &mut f64,
+        _: &f64,
+        center: Instant,
+        h: Time,
+    ) -> Result<(), Self::Error> {
+        *primal += *h.as_base() * 2.0 * center.into_time().into_base();
         Ok(())
     }
 }
 
 #[test]
 fn fixed_staggered_clock_centers_prescribed_forcing_on_its_own_interval() {
-    use horae::integration::partitioned::{StaggeredTimes, staggered_step};
-    use horae::time::Instant;
     let _trace = test_trace();
     let (time, too_large, step) = tracing::info_span!("arrange").in_scope(|| {
         (
@@ -97,13 +107,11 @@ fn fixed_staggered_clock_centers_prescribed_forcing_on_its_own_interval() {
     });
     let (times, primal, dual, collapsed) = tracing::info_span!("act").in_scope(|| {
         let times = StaggeredTimes::new(time, step).expect("representable stage instants");
-        let mut source = PrescribedMidpointSource {
-            kick_time: times.primal_before().into_time(),
-            drift_time: times.dual_after().into_time(),
-        };
         let mut primal = 4.0; // integral of 2t up to t=2
         let mut dual = 225.0 / 128.0; // integral of t up to t=15/8
-        staggered_step(&mut source, &mut primal, &mut dual, step).expect("linear forcing");
+        times
+            .advance_prescribed(&mut PrescribedMidpointSource, &mut primal, &mut dual)
+            .expect("linear forcing");
         (times, primal, dual, StaggeredTimes::new(too_large, step))
     });
     let _assert = tracing::info_span!("assert").entered();
