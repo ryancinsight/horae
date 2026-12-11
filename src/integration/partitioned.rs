@@ -62,8 +62,9 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// window. Re-anchoring from a rounded output would change the stored dual time.
 /// A fused affine projection in the scalar's accumulator keeps cancellation
 /// before rounding; each timestamp is then converted to the clock's scalar.
-/// For reduced formats the discarded residual is checked at finite clock
-/// midpoints; unclear residual direction is refused instead of guessing.
+/// For reduced formats the discarded residual is checked at clock midpoints
+/// between finite values and at the overflow threshold. Unclear residual
+/// direction is refused instead of guessing.
 ///
 /// Timestamps cannot be modified independently of the clock.
 ///
@@ -223,8 +224,34 @@ fn narrow_clock_time<T: FloatElement>(
 ) -> Option<T> {
     let nearest = T::from_accumulator(absolute);
     let chosen = nearest.to_accumulator();
-    if absolute == chosen || !chosen.is_finite() {
+    if absolute == chosen {
         return Some(nearest);
+    }
+    if !chosen.is_finite() {
+        // Eunomia's reduced formats narrow from binary32. Their overflow
+        // midpoint is exact there: it is the first accumulator value
+        // narrowing to infinity, directly adjacent to a finite result.
+        // Native-width accumulators are handled by the identity case above.
+        let wide = absolute.to_f32();
+        if !wide.is_finite() || T::Accumulator::from_f32(wide) != absolute {
+            return Some(nearest);
+        }
+        let positive = absolute > T::Accumulator::ZERO;
+        let (inward, toward_finite) = if positive {
+            (wide.next_down(), Ordering::Less)
+        } else {
+            (wide.next_up(), Ordering::Greater)
+        };
+        let finite = T::from_accumulator(T::Accumulator::from_f32(inward));
+        if !finite.is_finite() {
+            return Some(nearest);
+        }
+        let direction = midpoint_direction(absolute, duration, coefficient, epoch)?;
+        return Some(if direction == toward_finite {
+            finite
+        } else {
+            nearest
+        });
     }
 
     // A reflected, exactly representable neighbor means the accumulator

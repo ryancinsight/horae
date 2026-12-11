@@ -130,3 +130,60 @@ fn reduced_clock_disambiguates_both_sides_of_an_accumulator_midpoint() {
         [193.0 / 128.0, 194.0 / 128.0, 194.0 / 128.0].map(f32::to_bits),
     );
 }
+
+fn expect_overflow_midpoint<T: eunomia::FloatElement>(step: T, tiny: f32, finite_max: T) {
+    let _trace = test_trace();
+    let (epochs, step) = tracing::info_span!("arrange").in_scope(|| {
+        (
+            [-tiny, 0.0, tiny].map(|epoch| {
+                Instant::new(Time::from_base(T::from_f32(epoch))).expect("finite epoch")
+            }),
+            StepSize::new(Time::from_base(step)).expect("positive step"),
+        )
+    });
+    let results = tracing::info_span!("act").in_scope(|| {
+        epochs.map(|epoch| {
+            let mut window = StaggeredTimes::new(epoch, step).expect("initial window");
+            for _ in 0..5 {
+                window = window.next_window().expect("first six windows are finite");
+            }
+            (window, window.next_window())
+        })
+    });
+    let _assert = tracing::info_span!("assert").entered();
+    let [(previous, inward), (_, tie), (_, outward)] = results;
+    let inward = inward.expect("just below overflow rounds to max");
+    assert_eq!(inward.primal_before(), previous.primal_after());
+    assert_eq!(inward.dual_before(), previous.dual_after());
+    assert_eq!(inward.primal_after().into_time().into_base(), finite_max);
+    assert_eq!(
+        tie,
+        Err(horae::integration::partitioned::CompositionError::InvalidSubstep)
+    );
+    assert_eq!(
+        outward,
+        Err(horae::integration::partitioned::CompositionError::InvalidSubstep)
+    );
+}
+
+#[test]
+fn bfloat_overflow_midpoint_retains_inward_rounded_endpoint() {
+    let scale = 2.0_f32.powi(120);
+    // 7 * 36.5 == 255.5 (the overflow midpoint); max finite is 255.
+    expect_overflow_midpoint(
+        Bf16::from_f32(36.5 * scale),
+        1.0,
+        Bf16::from_f32(255.0 * scale),
+    );
+}
+
+#[test]
+fn half_overflow_midpoint_retains_inward_rounded_endpoint() {
+    use eunomia::F16;
+    // 7 * 9360 == 65520 (the overflow midpoint); max finite is 65504.
+    expect_overflow_midpoint(
+        F16::from_f32(9360.0),
+        2.0_f32.powi(-15),
+        F16::from_f32(65504.0),
+    );
+}
