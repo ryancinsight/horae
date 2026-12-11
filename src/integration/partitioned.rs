@@ -79,7 +79,8 @@ pub fn verlet_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
     }
     let half = Time::from_base(v);
     s.kick(a, b, half).map_err(CompositionError::System)?;
-    s.drift(a, b, h.into_time()).map_err(CompositionError::System)?;
+    s.drift(a, b, h.into_time())
+        .map_err(CompositionError::System)?;
     s.kick(a, b, half).map_err(CompositionError::System)
 }
 
@@ -105,13 +106,20 @@ pub fn yoshida4_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
     {
         return Err(CompositionError::InvalidSubstep);
     }
-    s.kick(a, b, Time::from_base(k1)).map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d1)).map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k2)).map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d2)).map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k2)).map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d1)).map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k1)).map_err(CompositionError::System)
+    s.kick(a, b, Time::from_base(k1))
+        .map_err(CompositionError::System)?;
+    s.drift(a, b, Time::from_base(d1))
+        .map_err(CompositionError::System)?;
+    s.kick(a, b, Time::from_base(k2))
+        .map_err(CompositionError::System)?;
+    s.drift(a, b, Time::from_base(d2))
+        .map_err(CompositionError::System)?;
+    s.kick(a, b, Time::from_base(k2))
+        .map_err(CompositionError::System)?;
+    s.drift(a, b, Time::from_base(d1))
+        .map_err(CompositionError::System)?;
+    s.kick(a, b, Time::from_base(k1))
+        .map_err(CompositionError::System)
 }
 
 #[cfg(test)]
