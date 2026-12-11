@@ -51,11 +51,13 @@ pub trait PartitionedSystem<T: FloatElement> {
 /// ```
 pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 
-/// The four representable instants of a fixed-step kick-drift update.
+/// One window of a fixed-step kick-drift clock.
 ///
 /// Prescribed dual forcing is sampled at `primal_before`; prescribed primal
 /// forcing is sampled at `dual_after`. The field owner decides how to
 /// integrate those terms. Horae does not sample sources or split their action.
+/// Advance with [`Self::next_window`] to carry the output timestamps into the next
+/// window. Re-anchoring from a rounded output would change the stored dual time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StaggeredTimes<T = f64> {
     /// Time of the input primal and the center of the kick.
@@ -66,6 +68,9 @@ pub struct StaggeredTimes<T = f64> {
     pub dual_after: Instant<T>,
     /// Time of the output primal.
     pub primal_after: Instant<T>,
+    epoch: Instant<T>,
+    step: StepSize<T>,
+    index: usize,
 }
 
 impl<T: FloatElement> StaggeredTimes<T> {
@@ -79,11 +84,50 @@ impl<T: FloatElement> StaggeredTimes<T> {
         step: StepSize<T>,
     ) -> Result<Self, CompositionError<core::convert::Infallible>> {
         let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
-        let time = primal_before.into_time();
-        let at = |value| Instant::new(value).map_err(|_| CompositionError::InvalidSubstep);
-        let dual_before = at(time - half)?;
-        let dual_after = at(time + half)?;
-        let primal_after = at(time + step.into_time())?;
+        let dual_before = Instant::new(primal_before.into_time() - half)
+            .map_err(|_| CompositionError::InvalidSubstep)?;
+        Self::from_carried(primal_before, step, 0, primal_before, dual_before)
+    }
+
+    /// Advance the source clock by one fixed step. The same stored sample
+    /// keeps the same timestamp, even when projection onto the absolute clock
+    /// rounded its previous timestamp.
+    ///
+    /// # Errors
+    /// Rejects exhausted step indices, nonfinite times and time collapse.
+    pub fn next_window(self) -> Result<Self, CompositionError<core::convert::Infallible>> {
+        let index = self
+            .index
+            .checked_add(1)
+            .ok_or(CompositionError::InvalidSubstep)?;
+        Self::from_carried(
+            self.epoch,
+            self.step,
+            index,
+            self.primal_after,
+            self.dual_after,
+        )
+    }
+
+    fn from_carried(
+        epoch: Instant<T>,
+        step: StepSize<T>,
+        index: usize,
+        primal_before: Instant<T>,
+        dual_before: Instant<T>,
+    ) -> Result<Self, CompositionError<core::convert::Infallible>> {
+        let after = index
+            .checked_add(1)
+            .ok_or(CompositionError::InvalidSubstep)?;
+        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
+        let duration = *step.as_time().as_base();
+        let at = |offset| {
+            Instant::new(epoch.into_time() + offset).map_err(|_| CompositionError::InvalidSubstep)
+        };
+        // Project future times from the original epoch, never from a previously
+        // rounded timestamp. Observations of one stored sample are carried.
+        let dual_after = at(Time::from_base(duration * T::from_count(index)) + half)?;
+        let primal_after = at(Time::from_base(duration * T::from_count(after)))?;
         if !(dual_before < primal_before && primal_before < dual_after && dual_after < primal_after)
         {
             return Err(CompositionError::InvalidSubstep);
@@ -93,6 +137,9 @@ impl<T: FloatElement> StaggeredTimes<T> {
             dual_before,
             dual_after,
             primal_after,
+            epoch,
+            step,
+            index,
         })
     }
 }

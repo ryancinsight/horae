@@ -240,3 +240,39 @@ fn stage_validation_classifies_regular_scaled_steps_and_precision_loss() {
     verlet_step(&mut IndependentClocks, &mut primal, &mut dual, even).expect("halves are exact");
     assert_eq!([primal.to_bits(), dual.to_bits()], [4, 4]);
 }
+
+#[test]
+fn carried_staggered_times_never_retag_the_dual_and_accept_decimal_steps() {
+    use horae::integration::partitioned::StaggeredTimes;
+    use horae::time::Instant;
+    let origin = Instant::new(Time::from_base(2.0_f64.powi(52))).expect("finite origin");
+    let step = StepSize::new(Time::from_base(2.75)).expect("valid step");
+    let current = StaggeredTimes::new(origin, step).expect("first coarse-clock window");
+    let next = current.next_window().expect("second coarse-clock window");
+    assert_eq!(next.primal_before, current.primal_after);
+    assert_eq!(next.dual_before, current.dual_after);
+    assert_eq!(
+        [
+            next.dual_before,
+            next.primal_before,
+            next.dual_after,
+            next.primal_after
+        ]
+        .map(|instant| (*instant.as_time().as_base() - *origin.as_time().as_base()).to_bits()),
+        [1.0, 3.0, 4.0, 6.0].map(f64::to_bits),
+    );
+
+    let origin = Instant::new(Time::from_base(0.3_f64)).expect("ordinary decimal origin");
+    let step = StepSize::new(Time::from_base(0.1)).expect("ordinary decimal step");
+    let mut window = StaggeredTimes::new(origin, step).expect("ordinary decimal window");
+    for index in 1..=128 {
+        let next = window
+            .next_window()
+            .expect("decimal clock remains representable");
+        assert_eq!(next.primal_before, window.primal_after);
+        assert_eq!(next.dual_before, window.dual_after);
+        let reference = f64::from(3 + (index + 1)) / 10.0;
+        assert!((*next.primal_after.as_time().as_base() - reference).abs() < 4.0e-15);
+        window = next;
+    }
+}
