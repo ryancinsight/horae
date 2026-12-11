@@ -1,7 +1,9 @@
 //! Allocation-free autonomous partitioned time integration.
 
+use core::cmp::Ordering;
+
 use aequitas::systems::si::quantities::Time;
-use eunomia::FloatElement;
+use eunomia::{FloatElement, NumericElement};
 
 use crate::time::{Instant, StepSize};
 
@@ -58,6 +60,10 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// integrate those terms. Horae does not sample sources or split their action.
 /// Advance with [`Self::next_window`] to carry the output timestamps into the next
 /// window. Re-anchoring from a rounded output would change the stored dual time.
+/// A fused affine projection in the scalar's accumulator keeps cancellation
+/// before rounding; each timestamp is then converted to the clock's scalar.
+/// For reduced formats the discarded residual is checked at finite clock
+/// midpoints; unclear residual direction is refused instead of guessing.
 ///
 /// Timestamps cannot be modified independently of the clock.
 ///
@@ -125,8 +131,9 @@ impl<T: FloatElement> StaggeredTimes<T> {
     /// rounded its previous timestamp.
     ///
     /// # Errors
-    /// Rejects exhausted step indices, nonfinite or collapsed times, and an
-    /// elapsed offset that cannot be projected without losing nominal operands.
+    /// Rejects exhausted step indices, nonfinite or collapsed times, and a
+    /// half-index no longer distinguishable in the scalar accumulator. An
+    /// ambiguous residual at a reduced-precision midpoint is also rejected.
     pub fn next_window(self) -> Result<Self, CompositionError<core::convert::Infallible>> {
         let index = self
             .index
@@ -151,12 +158,11 @@ impl<T: FloatElement> StaggeredTimes<T> {
         let after = index
             .checked_add(1)
             .ok_or(CompositionError::InvalidSubstep)?;
-        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
         let duration = *step.as_time().as_base();
         // Project future times from the original epoch, never from a previously
         // rounded timestamp. Observations of one stored sample are carried.
-        let dual_after = project_time(epoch, duration, index, half.into_base())?;
-        let primal_after = project_time(epoch, duration, after, T::ZERO)?;
+        let dual_after = project_time(epoch, duration, index, true)?;
+        let primal_after = project_time(epoch, duration, after, false)?;
         if !(dual_before < primal_before && primal_before < dual_after && dual_after < primal_after)
         {
             return Err(CompositionError::InvalidSubstep);
@@ -173,38 +179,105 @@ impl<T: FloatElement> StaggeredTimes<T> {
     }
 }
 
-/// Project a rounded absolute timestamp without requiring elapsed time to fit.
+/// Project an integer or half-index on the absolute clock.
 fn project_time<T: FloatElement>(
     epoch: Instant<T>,
     duration: T,
     index: usize,
-    stagger: T,
+    staggered: bool,
 ) -> Result<Instant<T>, CompositionError<core::convert::Infallible>> {
-    let epoch = epoch.into_time().into_base();
-    let count = T::from_count(index);
-    let elapsed = duration * count + stagger;
-    let absolute = if elapsed.is_finite() {
-        epoch + elapsed
-    } else if epoch < T::ZERO && count.is_finite() {
-        // If epoch cancels an otherwise overflowing elapsed offset, form
-        // the same expression at quarter scale. A representable absolute
-        // result bounds elapsed below twice the scalar's maximum; the
-        // factor of four leaves headroom. Do not silently round any input
-        // to this fallback; projection itself still uses scalar rounding.
-        let scaled = [epoch, duration, stagger].map(|value| value.scale_binary(-2));
-        if scaled
-            .into_iter()
-            .zip([epoch, duration, stagger])
-            .any(|(scaled, value)| scaled.scale_binary(2) != value)
-        {
+    // Reduced-precision field storage need not limit the clock's index
+    // arithmetic; Eunomia supplies its associated accumulator. Its fused
+    // affine operation combines the negative epoch before rounding elapsed
+    // time or testing range. The result is then converted to the clock type.
+    let count = T::Accumulator::from_count(index);
+    let coefficient = if staggered {
+        let half = T::Accumulator::from_f64(0.5);
+        let midpoint = count + half;
+        // At this precision we cannot form the nominal half-index. Refuse
+        // before using an aliased forcing timestamp. In every accepted
+        // window the adjacent integer index also fits this accumulator.
+        if midpoint - count != half {
             return Err(CompositionError::InvalidSubstep);
         }
-        let [epoch, duration, stagger] = scaled;
-        (epoch + (duration * count + stagger)).scale_binary(2)
+        midpoint
     } else {
-        return Err(CompositionError::InvalidSubstep);
+        count
     };
-    Instant::new(Time::from_base(absolute)).map_err(|_| CompositionError::InvalidSubstep)
+    let duration = duration.to_accumulator();
+    let epoch = epoch.into_time().into_base().to_accumulator();
+    let absolute = duration.scalar_fmadd(coefficient, epoch);
+    if !absolute.is_finite() {
+        return Err(CompositionError::InvalidSubstep);
+    }
+    let narrowed = narrow_clock_time::<T>(absolute, duration, coefficient, epoch)
+        .ok_or(CompositionError::InvalidSubstep)?;
+    Instant::new(Time::from_base(narrowed)).map_err(|_| CompositionError::InvalidSubstep)
+}
+
+fn narrow_clock_time<T: FloatElement>(
+    absolute: T::Accumulator,
+    duration: T::Accumulator,
+    coefficient: T::Accumulator,
+    epoch: T::Accumulator,
+) -> Option<T> {
+    let nearest = T::from_accumulator(absolute);
+    let chosen = nearest.to_accumulator();
+    if absolute == chosen || !chosen.is_finite() {
+        return Some(nearest);
+    }
+
+    // A reflected, exactly representable neighbor means the accumulator
+    // landed exactly on a clock midpoint. Only then can its rounding erase
+    // the direction of a clock-relevant residual.
+    let reflected = absolute + (absolute - chosen);
+    let alternative = T::from_accumulator(reflected);
+    if reflected == absolute || alternative.to_accumulator() != reflected || !reflected.is_finite()
+    {
+        return Some(nearest);
+    }
+    let direction = midpoint_direction(absolute, duration, coefficient, epoch)?;
+    Some(
+        if (direction == Ordering::Greater && reflected > chosen)
+            || (direction == Ordering::Less && reflected < chosen)
+        {
+            alternative
+        } else {
+            nearest
+        },
+    )
+}
+
+fn midpoint_direction<A: FloatElement>(
+    absolute: A,
+    duration: A,
+    coefficient: A,
+    epoch: A,
+) -> Option<Ordering> {
+    // TwoSum represents epoch - absolute as (shift, tail) without rounding
+    // away the small term. The fused remainder's ordering against -tail
+    // determines the exact direction whenever the rounded values differ.
+    let negative_midpoint = A::ZERO - absolute;
+    let shift = epoch + negative_midpoint;
+    if shift.is_finite() {
+        let part = shift - epoch;
+        let tail = (epoch - (shift - part)) + (negative_midpoint - part);
+        let remainder = duration.scalar_fmadd(coefficient, shift);
+        let direction = remainder.partial_cmp(&(A::ZERO - tail))?;
+        // A zero remainder is exact when tail is zero: the integer or
+        // half-step product and both addends are on the accumulator lattice
+        // (the constructor already required an exactly representable half).
+        if direction != Ordering::Equal || tail == A::ZERO {
+            return Some(direction);
+        }
+    }
+
+    // Try the other association if the comparison itself rounded to a tie
+    // or the subtraction overflowed. Neither inconclusive comparison can
+    // prove a true tie; refuse the ambiguous window rather than guess.
+    let remainder = duration.scalar_fmadd(coefficient, negative_midpoint);
+    let direction = remainder.partial_cmp(&(A::ZERO - epoch))?;
+    (direction != Ordering::Equal).then_some(direction)
 }
 
 /// Advance integer-time primal and preceding half-time dual by one fixed step.
