@@ -12,6 +12,7 @@
 
 mod error;
 mod implicit;
+pub mod partitioned;
 mod report;
 mod stepper;
 pub mod tableau;
