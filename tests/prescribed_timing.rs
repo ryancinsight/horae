@@ -100,8 +100,11 @@ fn failed_kick_stops_before_drift_and_leaves_the_clock_reusable() {
     {
         let _assert = tracing::info_span!("assert").entered();
         assert_eq!(result, Err("kick"));
-        assert!(recorder.kick.is_some());
-        assert!(recorder.drift.is_none());
+        assert_eq!(
+            recorder.kick.map(|x| x.map(f64::to_bits)),
+            Some([0.0, 1.0].map(f64::to_bits)),
+        );
+        assert_eq!(recorder.drift.map(|x| x.map(f64::to_bits)), None);
         assert_eq!(
             [primal, dual].map(f64::to_bits),
             [2.0, 3.0].map(f64::to_bits)
