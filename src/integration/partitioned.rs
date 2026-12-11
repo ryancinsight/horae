@@ -45,13 +45,13 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// Propagates the consumer's stage error.
 #[inline]
 pub fn staggered_step<T: FloatElement, S: PartitionedSystem<T>>(
-    s: &mut S,
-    a: &mut S::Primal,
-    b: &mut S::Dual,
-    h: StepSize<T>,
+    system: &mut S,
+    primal: &mut S::Primal,
+    dual: &mut S::Dual,
+    step: StepSize<T>,
 ) -> Result<(), S::Error> {
-    s.kick(a, b, h.into_time())?;
-    s.drift(a, b, h.into_time())
+    system.kick(primal, dual, step.into_time())?;
+    system.drift(primal, dual, step.into_time())
 }
 
 /// Errors from a composition step.
@@ -68,20 +68,25 @@ pub enum CompositionError<E> {
 /// Rejects an unrepresentable half-step or propagates a consumer stage error.
 #[inline]
 pub fn verlet_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
-    s: &mut S,
-    a: &mut S::Primal,
-    b: &mut S::Dual,
-    h: StepSize<T>,
+    system: &mut S,
+    primal: &mut S::Primal,
+    dual: &mut S::Dual,
+    step: StepSize<T>,
 ) -> Result<(), CompositionError<S::Error>> {
-    let v = *h.as_time().as_base() * T::from_f64(0.5);
-    if !v.is_finite() || v == T::from_f64(0.0) {
+    let substep = *step.as_time().as_base() * T::from_f64(0.5);
+    if !substep.is_finite() || substep == T::from_f64(0.0) {
         return Err(CompositionError::InvalidSubstep);
     }
-    let half = Time::from_base(v);
-    s.kick(a, b, half).map_err(CompositionError::System)?;
-    s.drift(a, b, h.into_time())
+    let half = Time::from_base(substep);
+    system
+        .kick(primal, dual, half)
         .map_err(CompositionError::System)?;
-    s.kick(a, b, half).map_err(CompositionError::System)
+    system
+        .drift(primal, dual, step.into_time())
+        .map_err(CompositionError::System)?;
+    system
+        .kick(primal, dual, half)
+        .map_err(CompositionError::System)
 }
 
 /// Fourth-order symmetric composition of reversible subflows.
@@ -90,35 +95,47 @@ pub fn verlet_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
 /// Rejects invalid substeps before touching fields or propagates a stage error.
 #[inline]
 pub fn yoshida4_step<T: FloatElement, S: ReversiblePartitionedSystem<T>>(
-    s: &mut S,
-    a: &mut S::Primal,
-    b: &mut S::Dual,
-    h: StepSize<T>,
+    system: &mut S,
+    primal: &mut S::Primal,
+    dual: &mut S::Dual,
+    step: StepSize<T>,
 ) -> Result<(), CompositionError<S::Error>> {
     let w1 = T::from_f64(1.351_207_191_959_657_8);
     let w0 = T::from_f64(1.0) - w1 - w1;
     let half = T::from_f64(0.5);
-    let x = *h.as_time().as_base();
-    let [k1, k2, d1, d2] = [x * (w1 * half), x * ((w1 + w0) * half), x * w1, x * w0];
+    let duration = *step.as_time().as_base();
+    let [k1, k2, d1, d2] = [
+        duration * (w1 * half),
+        duration * ((w1 + w0) * half),
+        duration * w1,
+        duration * w0,
+    ];
     if [k1, k2, d1, d2]
         .iter()
-        .any(|v| !v.is_finite() || *v == T::from_f64(0.0))
+        .any(|substep| !substep.is_finite() || *substep == T::from_f64(0.0))
     {
         return Err(CompositionError::InvalidSubstep);
     }
-    s.kick(a, b, Time::from_base(k1))
+    system
+        .kick(primal, dual, Time::from_base(k1))
         .map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d1))
+    system
+        .drift(primal, dual, Time::from_base(d1))
         .map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k2))
+    system
+        .kick(primal, dual, Time::from_base(k2))
         .map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d2))
+    system
+        .drift(primal, dual, Time::from_base(d2))
         .map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k2))
+    system
+        .kick(primal, dual, Time::from_base(k2))
         .map_err(CompositionError::System)?;
-    s.drift(a, b, Time::from_base(d1))
+    system
+        .drift(primal, dual, Time::from_base(d1))
         .map_err(CompositionError::System)?;
-    s.kick(a, b, Time::from_base(k1))
+    system
+        .kick(primal, dual, Time::from_base(k1))
         .map_err(CompositionError::System)
 }
 
