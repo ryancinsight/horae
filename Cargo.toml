@@ -23,7 +23,7 @@ publish = true
 name = "horae"
 
 [dependencies]
-aequitas = { version = "0.8.0", default-features = false }
+aequitas = { version = "0.8.1", default-features = false }
 eunomia = { version = "0.12.2", default-features = false }
 
 [dev-dependencies]
