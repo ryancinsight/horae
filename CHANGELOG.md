@@ -20,6 +20,11 @@ All notable changes to Horae are documented in this file.
 
 ### Added
 
+- [minor] Add a checked, fixed-step source clock for prescribed staggered
+  updates. Each kick and drift receives its collocated midpoint and the
+  same original typed step width; forcing remains outside reversible
+  Verlet and Yoshida composition.
+
 - [minor] Add horae-civil-time 0.1.0 for Gregorian date validation, UTC
   timestamps, and RFC 3339 records. The new package offers independent clock
   and serialization features.
