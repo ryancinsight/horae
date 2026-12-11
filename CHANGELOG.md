@@ -2,6 +2,15 @@
 
 All notable changes to Horae are documented in this file.
 
+## [0.5.0] - unreleased
+
+### Breaking
+
+- [major] Use Aequitas 0.8 for all public time quantities, and Eunomia 0.12.2
+  for scalar traits. Callers must adopt the same Aequitas version when passing
+  typed time; keeping Aequitas 0.5 alongside it does not make the two Rust
+  types interchangeable.
+
 ## [0.4.0] - 2026-11-20
 
 ### Breaking
