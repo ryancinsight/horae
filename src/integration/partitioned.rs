@@ -58,22 +58,53 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// integrate those terms. Horae does not sample sources or split their action.
 /// Advance with [`Self::next_window`] to carry the output timestamps into the next
 /// window. Re-anchoring from a rounded output would change the stored dual time.
+///
+/// Timestamps cannot be modified independently of the clock.
+///
+/// ```compile_fail,E0616
+/// use aequitas::systems::si::quantities::Time;
+/// use horae::{integration::partitioned::StaggeredTimes, time::{Instant, StepSize}};
+/// let epoch = Instant::new(Time::from_base(0.0_f64)).unwrap();
+/// let step = StepSize::new(Time::from_base(1.0_f64)).unwrap();
+/// let mut clock = StaggeredTimes::new(epoch, step).unwrap();
+/// clock.dual_after = Instant::new(Time::from_base(0.25_f64)).unwrap();
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StaggeredTimes<T = f64> {
-    /// Time of the input primal and the center of the kick.
-    pub primal_before: Instant<T>,
-    /// Time of the input dual.
-    pub dual_before: Instant<T>,
-    /// Time of the output dual and the center of the drift.
-    pub dual_after: Instant<T>,
-    /// Time of the output primal.
-    pub primal_after: Instant<T>,
+    primal_before: Instant<T>,
+    dual_before: Instant<T>,
+    dual_after: Instant<T>,
+    primal_after: Instant<T>,
     epoch: Instant<T>,
     step: StepSize<T>,
     index: usize,
 }
 
 impl<T: FloatElement> StaggeredTimes<T> {
+    /// Time of the input primal and the center of the kick.
+    #[must_use]
+    pub const fn primal_before(&self) -> Instant<T> {
+        self.primal_before
+    }
+
+    /// Time of the input dual.
+    #[must_use]
+    pub const fn dual_before(&self) -> Instant<T> {
+        self.dual_before
+    }
+
+    /// Time of the output dual and the center of the drift.
+    #[must_use]
+    pub const fn dual_after(&self) -> Instant<T> {
+        self.dual_after
+    }
+
+    /// Time of the output primal.
+    #[must_use]
+    pub const fn primal_after(&self) -> Instant<T> {
+        self.primal_after
+    }
+
     /// Form the times for a fixed step at an integer-time primal instant.
     ///
     /// # Errors
@@ -94,7 +125,8 @@ impl<T: FloatElement> StaggeredTimes<T> {
     /// rounded its previous timestamp.
     ///
     /// # Errors
-    /// Rejects exhausted step indices, nonfinite times and time collapse.
+    /// Rejects exhausted step indices, nonfinite or collapsed times, and an
+    /// elapsed offset that cannot be projected without losing nominal operands.
     pub fn next_window(self) -> Result<Self, CompositionError<core::convert::Infallible>> {
         let index = self
             .index
@@ -121,13 +153,10 @@ impl<T: FloatElement> StaggeredTimes<T> {
             .ok_or(CompositionError::InvalidSubstep)?;
         let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
         let duration = *step.as_time().as_base();
-        let at = |offset| {
-            Instant::new(epoch.into_time() + offset).map_err(|_| CompositionError::InvalidSubstep)
-        };
         // Project future times from the original epoch, never from a previously
         // rounded timestamp. Observations of one stored sample are carried.
-        let dual_after = at(Time::from_base(duration * T::from_count(index)) + half)?;
-        let primal_after = at(Time::from_base(duration * T::from_count(after)))?;
+        let dual_after = project_time(epoch, duration, index, half.into_base())?;
+        let primal_after = project_time(epoch, duration, after, T::ZERO)?;
         if !(dual_before < primal_before && primal_before < dual_after && dual_after < primal_after)
         {
             return Err(CompositionError::InvalidSubstep);
@@ -142,6 +171,40 @@ impl<T: FloatElement> StaggeredTimes<T> {
             index,
         })
     }
+}
+
+/// Project a rounded absolute timestamp without requiring elapsed time to fit.
+fn project_time<T: FloatElement>(
+    epoch: Instant<T>,
+    duration: T,
+    index: usize,
+    stagger: T,
+) -> Result<Instant<T>, CompositionError<core::convert::Infallible>> {
+    let epoch = epoch.into_time().into_base();
+    let count = T::from_count(index);
+    let elapsed = duration * count + stagger;
+    let absolute = if elapsed.is_finite() {
+        epoch + elapsed
+    } else if epoch < T::ZERO && count.is_finite() {
+        // If epoch cancels an otherwise overflowing elapsed offset, form
+        // the same expression at quarter scale. A representable absolute
+        // result bounds elapsed below twice the scalar's maximum; the
+        // factor of four leaves headroom. Do not silently round any input
+        // to this fallback; projection itself still uses scalar rounding.
+        let scaled = [epoch, duration, stagger].map(|value| value.scale_binary(-2));
+        if scaled
+            .into_iter()
+            .zip([epoch, duration, stagger])
+            .any(|(scaled, value)| scaled.scale_binary(2) != value)
+        {
+            return Err(CompositionError::InvalidSubstep);
+        }
+        let [epoch, duration, stagger] = scaled;
+        (epoch + (duration * count + stagger)).scale_binary(2)
+    } else {
+        return Err(CompositionError::InvalidSubstep);
+    };
+    Instant::new(Time::from_base(absolute)).map_err(|_| CompositionError::InvalidSubstep)
 }
 
 /// Advance integer-time primal and preceding half-time dual by one fixed step.
@@ -297,6 +360,15 @@ mod tests {
     use super::*;
     use core::{convert::Infallible, f64::consts::TAU};
 
+    fn test_trace() -> tracing::subscriber::DefaultGuard {
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_test_writer()
+                .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+                .finish(),
+        )
+    }
+
     struct Oscillator;
     impl PartitionedSystem<f64> for Oscillator {
         type Primal = f64;
@@ -329,16 +401,27 @@ mod tests {
 
     #[test]
     fn analytic_oscillator_convergence() {
-        let second = one_period(100, false) / one_period(200, false);
-        let fourth = one_period(100, true) / one_period(200, true);
+        let _trace = test_trace();
+        let [coarse, fine] = tracing::info_span!("arrange").in_scope(|| [100, 200]);
+        let (second, fourth) = tracing::info_span!("act").in_scope(|| {
+            (
+                one_period(coarse, false) / one_period(fine, false),
+                one_period(coarse, true) / one_period(fine, true),
+            )
+        });
+        let _assert = tracing::info_span!("assert").entered();
         assert!((3.9..4.1).contains(&second), "{second}");
         assert!((15.8..16.2).contains(&fourth), "{fourth}");
     }
 
     #[test]
     fn long_duration_energy_and_reversal() {
+        let _trace = test_trace();
+        let arrange = tracing::info_span!("arrange").entered();
         let h = StepSize::new(Time::from_base(0.03)).expect("positive step");
         let (mut q, mut p) = (1.0, 0.0);
+        drop(arrange);
+        let act = tracing::info_span!("act").entered();
         for _ in 0..1_000_000 {
             yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
             assert!((q * q + p * p - 1.0).abs() < 1.0e-7);
@@ -347,15 +430,23 @@ mod tests {
         yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
         p = -p;
         yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
+        drop(act);
+        let _assert = tracing::info_span!("assert").entered();
         assert!((q - q0).abs() < 1.0e-14);
         assert!((p + p0).abs() < 1.0e-14);
     }
 
     #[test]
     fn staggered_uses_one_full_kick_then_drift() {
+        let _trace = test_trace();
+        let arrange = tracing::info_span!("arrange").entered();
         let h = StepSize::new(Time::from_base(0.5)).expect("positive step");
         let (mut q, mut p) = (2.0, 1.0);
+        drop(arrange);
+        let act = tracing::info_span!("act").entered();
         staggered_step(&mut Oscillator, &mut q, &mut p, h).expect("infallible");
+        drop(act);
+        let _assert = tracing::info_span!("assert").entered();
         assert!(p.abs() < f64::EPSILON);
         assert!((q - 2.0).abs() < f64::EPSILON);
     }
