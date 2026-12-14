@@ -2,7 +2,18 @@
 
 All notable changes to Horae are documented in this file.
 
-## [0.5.0] - unreleased
+## [0.6.0] - unreleased
+
+### Breaking
+
+- [major] Use Aequitas 0.11 for all public time quantities, and Eunomia 0.13
+  for scalar traits. Callers must adopt the same Aequitas and Eunomia
+  versions when passing typed time; keeping Aequitas 0.8 or Eunomia 0.12
+  alongside them does not make the Rust types interchangeable. Horae's own
+  source, numerics and tests are unchanged by the move. The test-only
+  Mnemosyne dependency moves to 0.11.
+
+## [0.5.0] - 2026-12-11
 
 ### Breaking
 
