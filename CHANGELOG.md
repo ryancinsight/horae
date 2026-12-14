@@ -13,7 +13,7 @@ All notable changes to Horae are documented in this file.
   source, numerics and tests are unchanged by the move. The test-only
   Mnemosyne dependency moves to 0.11.
 
-## [0.5.0] - unreleased
+## [0.5.0] - 2026-12-11
 
 ### Breaking
 
