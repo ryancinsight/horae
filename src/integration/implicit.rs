@@ -271,8 +271,9 @@ where
 ///
 /// Returns [`ImplicitStepError::DimensionMismatch`] when the output or
 /// workspace disagrees with the state, [`ImplicitStepError::Time`] when the end
-/// instant is not finite, [`ImplicitStepError::System`] when the system rejects
-/// an evaluation or Jacobian, and [`ImplicitStepError::Solve`] when Newton
+/// instant is non-finite or does not advance, [`ImplicitStepError::System`]
+/// when the system rejects an evaluation or Jacobian, and
+/// [`ImplicitStepError::Solve`] when Newton
 /// encounters a nonfinite residual, does not converge, or the Newton matrix
 /// is singular. A step that spends its whole correction budget evaluates the
 /// system once more after the last correction; a failure there yields
