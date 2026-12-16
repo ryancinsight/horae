@@ -1,0 +1,21 @@
+name: Horae 174 paired release qualification
+on:
+  push:
+    branches: [qualify/174-retry]
+permissions:
+  contents: read
+jobs:
+  paired:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Compare pinned base and PR
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} qualify.py
