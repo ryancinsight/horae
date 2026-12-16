@@ -4,7 +4,7 @@ use crate::time::TimeError;
 
 use super::AdaptiveParameter;
 
-/// Invalid adaptive-controller configuration or observation.
+/// Adaptive configuration, observation or step proposal failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum AdaptiveError {
@@ -18,6 +18,8 @@ pub enum AdaptiveError {
     InvalidOrder,
     /// The suggested scaled step is not representable.
     SuggestedStep(TimeError),
+    /// The rejected trial has no strictly smaller proposal under this policy.
+    NoRetryProgress,
 }
 
 impl fmt::Display for AdaptiveError {
@@ -35,6 +37,7 @@ impl fmt::Display for AdaptiveError {
             Self::InvalidOrder => {
                 formatter.write_str("adaptive method order must be in 1..u32::MAX")
             }
+            Self::NoRetryProgress => formatter.write_str("adaptive retry did not reduce the step"),
             Self::SuggestedStep(error) => write!(formatter, "invalid suggested step: {error}"),
         }
     }

@@ -64,8 +64,9 @@ where
     /// Validate controller tolerances and scaling limits.
     ///
     /// Absolute tolerance, safety, and both scale limits must be finite and
-    /// positive. Relative tolerance may be zero. Safety and minimum scale must
-    /// not exceed one; maximum scale must be at least one.
+    /// positive. Relative tolerance may be zero. Safety may equal one. The minimum
+    /// scale must be below one and the maximum at least one. A minimum
+    /// above safety deliberately limits the shrinkage per retry.
     ///
     /// # Errors
     ///
@@ -93,15 +94,11 @@ where
             AdaptiveParameter::SafetyFactor,
         )?;
         require(
-            minimum_scale.is_finite() && minimum_scale > zero && minimum_scale <= one,
+            minimum_scale.is_finite() && minimum_scale > zero && minimum_scale < one,
             AdaptiveParameter::MinimumScale,
         )?;
         require(
             maximum_scale.is_finite() && maximum_scale >= one,
-            AdaptiveParameter::MaximumScale,
-        )?;
-        require(
-            minimum_scale <= maximum_scale,
             AdaptiveParameter::MaximumScale,
         )?;
         Ok(Self {
@@ -117,7 +114,9 @@ where
     ///
     /// The suggested factor is `safety / normalized_error^(1/(ORDER + 1))`,
     /// clamped to the configured scale interval. A zero error selects the
-    /// maximum scale directly.
+    /// maximum scale directly. Every successful rejection supplies a strictly
+    /// smaller positive finite step. Discard trial state and retry from the
+    /// same instant. Propagate errors without retrying the unchanged trial.
     ///
     /// # Errors
     ///
@@ -125,7 +124,8 @@ where
     /// observations, [`AdaptiveError::NonFiniteTolerance`] when their mixed
     /// scale overflows, [`AdaptiveError::InvalidOrder`] for an unsupported
     /// order, or [`AdaptiveError::SuggestedStep`] when scaling cannot produce
-    /// a valid positive finite step.
+    /// a valid positive finite step. Returns [`AdaptiveError::NoRetryProgress`]
+    /// if rounding leaves a rejected step unchanged or larger.
     pub fn assess<const ORDER: usize>(
         &self,
         step: StepSize<T>,
@@ -164,6 +164,10 @@ where
                 .min_scalar(self.maximum_scale)
         };
         let suggested_step = step.scaled(scale).map_err(AdaptiveError::SuggestedStep)?;
+        // Either powf or the final typed multiplication can round away shrinkage.
+        if decision == StepDecision::Reject && suggested_step >= step {
+            return Err(AdaptiveError::NoRetryProgress);
+        }
         Ok(AdaptiveReport::new(
             decision,
             normalized_error,

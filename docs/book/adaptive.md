@@ -46,7 +46,9 @@ suggested_scale = safety * normalized_error^(-1/(ORDER+1))
 A smaller safety factor produces more conservative steps (more rejections).
 
 **minimum_scale** and **maximum_scale**:
-Bounds on the step multiplier (typically ∈ [0.1, 1] and [1, 5], respectively).
+Both limits must be finite with `0 < minimum_scale < 1 <= maximum_scale`.
+The minimum may exceed safety. For example, a minimum of 0.95 limits
+shrinkage to 5% per attempt in exact arithmetic even with safety 0.9.
 Even if error suggests a huge step, it is clamped to `maximum_scale * current_step`.
 
 ## Step Assessment
@@ -82,7 +84,16 @@ A step is accepted if `normalized_error ≤ 1.0`. Otherwise, it is rejected.
 
 ## Accept/Reject Workflow
 
-A typical adaptive loop:
+A successful `Reject` always supplies a finite, positive, strictly smaller
+`StepSize<T>`. Discard the trial and retry from the same state and time.
+If the factor or product rounds back to the input, assessment returns
+`AdaptiveError::NoRetryProgress`. Invalid products such as zero from
+underflow return `AdaptiveError::SuggestedStep`. Propagate errors immediately.
+A smaller step does not guarantee acceptance or a representable clock
+advance. Callers should bound attempts and verify that time advances.
+
+This RK4 example uses the exact solution of the decay equation to measure
+the local error. The attempt limit is a caller policy.
 
 ```rust
 # extern crate aequitas;
@@ -120,13 +131,18 @@ A typical adaptive loop:
 # fn main() -> Result<(), Box<dyn core::error::Error>> {
 # let controller = AdaptiveController::<f64>::new(1.0e-8, 1.0e-5, 0.9, 0.2, 5.0)?;
 # let mut current_time = Instant::new(Time::from_base(0.0))?;
-# let mut step_size = StepSize::new(Time::from_base(0.01))?;
+# let mut step_size = StepSize::new(Time::from_base(1.0))?;
 # let mut state = [1.0];
 # let mut trial_state = [0.0];
 # let mut workspace = StepWorkspace::<f64, 4>::new(1)?;
 # let system = Decay;
 
+let mut remaining = 64_u32;
 loop {
+    remaining = remaining.checked_sub(1).ok_or("attempt limit reached")?;
+    if current_time.advance(step_size)? <= current_time {
+        return Err("step cannot advance the clock".into());
+    }
     // Attempt a trial step
     let report = step_into(
         &system,
@@ -137,14 +153,14 @@ loop {
         &mut trial_state,
         &mut workspace,
     )?;
-    
-    // Estimate error (example: compare with lower-order method)
-    let estimated_error = (state[0] - trial_state[0]).abs();
-    
+
+    let exact = state[0] * (-*step_size.as_time().as_base()).exp();
+    let estimated_error = (exact - trial_state[0]).abs();
+
     // Assess
     let reference_scale = state[0].abs().max(1.0e-12);
     let assessment = controller.assess::<4>(step_size, estimated_error, reference_scale)?;
-    
+
     match assessment.decision() {
         StepDecision::Accept => {
             current_time = report.end();
@@ -166,14 +182,9 @@ loop {
 
 ## Scalar Coverage
 
-The adaptive controller is generic over `FloatElement`, supporting both `f64` and `f32`.
-Precision bounds are maintained appropriately:
-
-- `f64`: 4–8 rounding errors per tolerance check
-- `f32`: 8–12 rounding errors per tolerance check (due to lower precision)
-
-Both monomorphizations have identical semantics and are tested to the same
-behavioral contract.
+The controller uses Eunomia `FloatElement` and Aequitas time. The progress
+check compares the actual typed steps after scaling. Low precision can
+round a multiplier to one or erase a decrease near the smallest step.
 
 ## Non-Finite Handling
 
