@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Compare pinned base and PR
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} qualify.py

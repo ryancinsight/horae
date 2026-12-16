@@ -1,3 +1,4 @@
+//! Paired adaptive controller qualification for Horae issue 174.
 use aequitas::systems::si::quantities::Time;
 use horae::{adaptive::AdaptiveController, time::StepSize};
 use std::{hint::black_box, time::Instant};
