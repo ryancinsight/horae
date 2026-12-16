@@ -2,13 +2,23 @@
 
 All notable changes to Horae are documented in this file.
 
-## [0.6.0] - unreleased
+## [0.7.0] - 2026-12-16
 
 ### Breaking
 
 - [major] Adaptive controllers now reject a minimum scale of one. Choose a
   representable value strictly between zero and one. A rejected step that
   rounds back to its input now returns `AdaptiveError::NoRetryProgress`.
+- [major] `Instant::advance` returns `TimeError::NoProgress` when a positive
+  step cannot advance the represented clock. Explicit, embedded and implicit
+  steppers return the error before evaluating the system or writing outputs.
+  Event clipping propagates the same error. Use a closer time origin or a
+  wider scalar before retrying at that instant.
+
+## [0.6.0] - 2026-12-14
+
+### Breaking
+
 - [major] Use Aequitas 0.11 for all public time quantities, and Eunomia 0.13
   for scalar traits. Callers must adopt the same Aequitas and Eunomia
   versions when passing typed time; keeping Aequitas 0.8 or Eunomia 0.12
