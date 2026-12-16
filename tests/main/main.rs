@@ -10,6 +10,7 @@
 mod adaptive_loop;
 mod adaptive_march;
 mod adaptive_order_contract;
+mod adaptive_retry;
 mod allocation;
 mod embedded;
 mod fixed_step;

@@ -163,9 +163,11 @@ fn trial<T: RealField>(
 /// even if a defect stops time from advancing.
 ///
 /// A `Reject` has normalized error `e > 1`, so the suggested scale
-/// `min(max(safety / e^(1/6), minimum_scale), maximum_scale)` is below
-/// `safety`. Every attempted step is at most `END_TIME`, so `n`
-/// consecutive rejections leave a proposal below `safety^n * END_TIME`
+/// `min(max(safety / e^(1/6), minimum_scale), maximum_scale)` is at most
+/// `safety` for this fixture because its minimum is below safety. In
+/// general the real-arithmetic bound is `max(safety, minimum_scale)`.
+/// Every attempted step is at most `END_TIME`, so `n` consecutive
+/// rejections leave a proposal at most `safety^n * END_TIME`
 /// (up to a relative rounding of order `n * EPSILON`, far inside the slack of
 /// the strict inequality). A step below the smallest normal value is never
 /// rejected (hypothesis: its estimate is `O(h)` against the absolute

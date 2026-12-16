@@ -6,6 +6,9 @@ All notable changes to Horae are documented in this file.
 
 ### Breaking
 
+- [major] Adaptive controllers now reject a minimum scale of one. Choose a
+  representable value strictly between zero and one. A rejected step that
+  rounds back to its input now returns `AdaptiveError::NoRetryProgress`.
 - [major] Use Aequitas 0.11 for all public time quantities, and Eunomia 0.13
   for scalar traits. Callers must adopt the same Aequitas and Eunomia
   versions when passing typed time; keeping Aequitas 0.8 or Eunomia 0.12

@@ -75,9 +75,14 @@ fn verify_supported_orders<T: FloatElement>(epsilon: T) {
         );
         assert_eq!(*report.suggested_step().as_time().as_base(), one);
     }
-    let report = controller
-        .assess::<{ ORDER_LIMIT - 1 }>(step, four, one)
-        .expect("supported upper boundary with nonzero error");
+    let report = controller.assess::<{ ORDER_LIMIT - 1 }>(step, four, one);
+    // For binary32 the exact factor differs from one by less than
+    // half the spacing below one. The rounded proposal cannot progress.
+    if epsilon > T::from_f64(1.0e-8) {
+        assert_eq!(report, Err(AdaptiveError::NoRetryProgress));
+        return;
+    }
+    let report = report.expect("binary64 resolves the smaller step");
     // For M = 2^32 - 1, 1 - 2^-31 < 4^(-1/M) < 1 - 2^-33.
     // Widen these analytic dyadic bounds by two native ulps at one.
     let mut dyadic = one;
@@ -89,7 +94,7 @@ fn verify_supported_orders<T: FloatElement>(epsilon: T) {
     assert_eq!(report.normalized_error(), four);
     assert!(report.scale() >= one - dyadic - roundoff);
     assert!(report.scale() <= one - dyadic / four + roundoff);
-    assert!(report.scale() <= one);
+    assert!(report.suggested_step() < step);
     assert_eq!(
         *report.suggested_step().as_time().as_base(),
         half * report.scale()

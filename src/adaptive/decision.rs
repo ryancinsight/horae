@@ -4,6 +4,6 @@
 pub enum StepDecision {
     /// Commit the trial state.
     Accept,
-    /// Discard the trial state and retry with the suggested step.
+    /// Discard the trial state and retry with the strictly smaller suggested step.
     Reject,
 }
