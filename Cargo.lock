@@ -274,7 +274,8 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "melinoe"
 version = "0.10.2"
-source = "git+https://github.com/ryancinsight/melinoe.git#02ffe88aec81ebdf9fd5cbff26730bf080e0643d"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a822d2dbfdeb5ccfeee9e7ee96eee706d9228721804355557c4b7f8e0b29a788"
 
 [[package]]
 name = "memchr"
@@ -294,7 +295,8 @@ dependencies = [
 [[package]]
 name = "mnemosyne-arena"
 version = "0.8.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77fe5ccbedd82699dc23179963245d2d979bbca5dcdcb9817c9c25117e1668a7"
 dependencies = [
  "libc",
  "mnemosyne-backend",
@@ -305,7 +307,8 @@ dependencies = [
 [[package]]
 name = "mnemosyne-backend"
 version = "0.6.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c5a1ba0d64a7a84de5773463e5c099a9c8e787b71991d5ca023d51c9f5facfe"
 dependencies = [
  "mnemosyne-memory-core",
 ]
@@ -313,12 +316,14 @@ dependencies = [
 [[package]]
 name = "mnemosyne-build-util"
 version = "0.2.1"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a1b0aee13be41f79e4a97a2c6e2542923ab8a2017f916454e78fef6a41e49a0"
 
 [[package]]
 name = "mnemosyne-decay"
 version = "0.4.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31763f1f20b8f158b86f111e3eb0a12df13802afe4e3fc5990f394ef194a40d"
 dependencies = [
  "mnemosyne-arena",
  "mnemosyne-backend",
@@ -328,7 +333,8 @@ dependencies = [
 [[package]]
 name = "mnemosyne-local"
 version = "0.8.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13620739695abfc87ff991160095cde55b2180b12aad2a1361afb185beef0ef7"
 dependencies = [
  "melinoe",
  "mnemosyne-arena",
@@ -343,7 +349,8 @@ dependencies = [
 [[package]]
 name = "mnemosyne-memory"
 version = "0.11.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4737429bc69022065c8ae2da757789718fca56fd5d2bb41667b9bd8619249b"
 dependencies = [
  "mnemosyne-arena",
  "mnemosyne-backend",
@@ -355,13 +362,15 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-memory-core"
-version = "0.3.0"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81ea4a99196d4984385aaf1865273d0feec9c03552b6edf84825f8e16f46f1e2"
 
 [[package]]
 name = "mnemosyne-prof"
 version = "0.2.1"
-source = "git+https://github.com/ryancinsight/Mnemosyne#2e3e632c4ed3068b8ed91e05c27ac795c4506179"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "433d24d38cb8fa8bc3296389f1e2469a69d6666cb908dc21815d05ca93e621e1"
 dependencies = [
  "backtrace",
  "mnemosyne-build-util",
@@ -598,7 +607,8 @@ dependencies = [
 [[package]]
 name = "themis-topology"
 version = "0.11.6"
-source = "git+https://github.com/ryancinsight/themis#4e1633c88ffd2f66361955fbfb97fef5c1dd8f4e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29746e840421bd48031bc4de49f2c17f6cacb9a3da7d3869231bb126262dae87"
 dependencies = [
  "libc",
  "melinoe",
