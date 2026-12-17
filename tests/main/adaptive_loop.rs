@@ -11,11 +11,13 @@ use core::convert::Infallible;
 
 use aequitas::systems::si::quantities::Time;
 use horae::{
-    adaptive::{AdaptiveController, StepDecision},
+    adaptive::StepDecision,
     integration::{EmbeddedOutputs, StepWorkspace, step_embedded_into, tableau::DormandPrince},
     system::ExplicitSystem,
     time::{Instant, StepSize},
 };
+
+use super::support::{build_controller, observation};
 
 /// `y' = −y`, solution `y(t) = y0·e^(−t)`. Smooth, closed-form, and integrated
 /// exactly by no tableau here, so the embedded pair reports a real local error.
@@ -61,7 +63,7 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
     // Tolerances tight enough that a fifth-order estimate at this step exceeds
     // them by a wide margin, so the loop — not a single lucky proposal — is
     // what gets exercised.
-    let controller = AdaptiveController::<f64>::new(1.0e-12, 1.0e-10, 0.9, 0.2, 5.0)
+    let controller = build_controller::<f64>(1.0e-12, 1.0e-10, 0.9, 0.2, 5.0)
         .expect("invariant: valid controller");
     let initial = [1.0_f64];
     let mut step_value = 0.5_f64;
@@ -70,8 +72,7 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
     let first = controller
         .assess::<5>(
             StepSize::new(Time::from_base(step_value)).expect("invariant: positive step"),
-            coarse_error[0],
-            coarse_state[0],
+            observation(coarse_error[0], coarse_state[0]),
         )
         .expect("invariant: finite observation");
     assert_eq!(
@@ -111,7 +112,7 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
         step_value = retry_value;
         let (state, error) = embedded_step(step_value, initial);
         report = controller
-            .assess::<5>(retry, error[0], state[0])
+            .assess::<5>(retry, observation(error[0], state[0]))
             .expect("invariant: finite observation");
     }
     assert!(
@@ -140,7 +141,7 @@ fn a_step_the_controller_accepts_stays_accepted_when_it_is_re_taken() {
     // The composition must be deterministic: the same step on the same state
     // yields the same estimate and therefore the same decision. A controller
     // that reads uninitialized or accumulated workspace state would not.
-    let controller = AdaptiveController::<f64>::new(1.0e-9, 1.0e-7, 0.9, 0.2, 5.0)
+    let controller = build_controller::<f64>(1.0e-9, 1.0e-7, 0.9, 0.2, 5.0)
         .expect("invariant: valid controller");
     let initial = [1.0_f64];
     let step_value = 0.05_f64;
@@ -163,10 +164,10 @@ fn a_step_the_controller_accepts_stays_accepted_when_it_is_re_taken() {
     );
 
     let first = controller
-        .assess::<5>(step, first_error[0], first_state[0])
+        .assess::<5>(step, observation(first_error[0], first_state[0]))
         .expect("invariant: finite observation");
     let second = controller
-        .assess::<5>(step, second_error[0], second_state[0])
+        .assess::<5>(step, observation(second_error[0], second_state[0]))
         .expect("invariant: finite observation");
     assert_eq!(first.decision(), StepDecision::Accept);
     assert_eq!(second.decision(), first.decision());

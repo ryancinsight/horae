@@ -3,13 +3,17 @@ use crate::{CivilTimeError, calendar};
 mod accessors;
 #[cfg(feature = "std")]
 mod clock;
+mod factors;
 mod format;
 mod parsing;
 #[cfg(feature = "serde")]
 mod serde_impl;
 
-const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
-const NANOS_PER_SECOND: u32 = 1_000_000_000;
+pub(crate) use factors::{
+    HOURS_PER_DAY, MINUTES_PER_HOUR, NANOS_PER_MICROSECOND, NANOS_PER_MILLISECOND,
+    NANOS_PER_SECOND, NANOSECOND_FRACTION_DIGITS, SECONDS_PER_DAY, SECONDS_PER_HOUR,
+    SECONDS_PER_MINUTE,
+};
 const MIN_SECOND: i64 = calendar::MIN_UNIX_DAY * SECONDS_PER_DAY;
 const MAX_SECOND: i64 = (calendar::MAX_UNIX_DAY + 1) * SECONDS_PER_DAY - 1;
 
@@ -19,10 +23,15 @@ const MAX_SECOND: i64 = (calendar::MAX_UNIX_DAY + 1) * SECONDS_PER_DAY - 1;
 /// the human-readable UTC report label with second precision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UtcTimestamp {
+    // TODO(aequitas#248): epoch-relative instant. aequitas 0.11.0 has no
+    // integer scalar and no Unix epoch. horae::time::Instant is a simulation
+    // clock and is not a substitute.
     unix_seconds: i64,
-    // A value in [10^9, 2*10^9) is the fraction within a leap second
-    // directly after unix_seconds. Derived ordering then places it between
-    // that ordinary second and the next Unix second.
+    // A value in [NANOS_PER_SECOND, 2*NANOS_PER_SECOND) is the fraction within
+    // a leap second directly after unix_seconds. Derived ordering then places
+    // it between that ordinary second and the next Unix second.
+    // TODO(aequitas#248): nanosecond fraction. aequitas 0.11.0 has no
+    // Nanosecond unit, so this stays an exact integer count.
     nanos: u32,
 }
 

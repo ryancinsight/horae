@@ -2,11 +2,13 @@
 
 use aequitas::systems::si::quantities::Time;
 use horae::{
-    adaptive::{AdaptiveController, AdaptiveError, AdaptiveParameter, StepDecision},
+    adaptive::{AdaptiveError, AdaptiveParameter, StepDecision},
     events::{EventSchedule, ScheduleError},
     subcycling::{SubcycleError, SubcyclePlan},
     time::{Instant, StepSize, TimeError},
 };
+
+use super::support::{build_controller, observation};
 
 #[test]
 fn time_values_enforce_finite_positive_contracts() {
@@ -30,12 +32,12 @@ fn time_values_enforce_finite_positive_contracts() {
 
 #[test]
 fn adaptive_controller_accepts_and_rejects_by_mixed_tolerance() {
-    let controller = AdaptiveController::<f64>::new(1.0e-3, 1.0e-2, 0.9, 0.2, 5.0)
+    let controller = build_controller::<f64>(1.0e-3, 1.0e-2, 0.9, 0.2, 5.0)
         .expect("invariant: valid controller");
     let step = StepSize::new(Time::from_base(0.1)).expect("invariant: positive fixture");
 
     let accepted = controller
-        .assess::<4>(step, 0.005, 1.0)
+        .assess::<4>(step, observation(0.005, 1.0))
         .expect("invariant: finite observation");
     assert_eq!(accepted.decision(), StepDecision::Accept);
     // One mixed-scale multiply/add and one normalization division contribute
@@ -44,7 +46,7 @@ fn adaptive_controller_accepts_and_rejects_by_mixed_tolerance() {
     assert!(accepted.scale() > 1.0);
 
     let rejected = controller
-        .assess::<4>(step, 0.022, 1.0)
+        .assess::<4>(step, observation(0.022, 1.0))
         .expect("invariant: finite observation");
     assert_eq!(rejected.decision(), StepDecision::Reject);
     // The same mixed-scale evaluation and division use the bound above.
@@ -54,26 +56,26 @@ fn adaptive_controller_accepts_and_rejects_by_mixed_tolerance() {
 
 #[test]
 fn adaptive_controller_monomorphizes_mixed_tolerance_for_f32() {
-    let controller = AdaptiveController::<f32>::new(1.0e-3, 1.0e-2, 0.9, 0.2, 5.0)
+    let controller = build_controller(1.0e-3_f32, 1.0e-2_f32, 0.9_f32, 0.2_f32, 5.0_f32)
         .expect("invariant: valid f32 controller");
     let step = StepSize::new(Time::from_base(0.1_f32)).expect("invariant: positive f32 fixture");
 
     let accepted = controller
-        .assess::<4>(step, 0.005_f32, 1.0_f32)
+        .assess::<4>(step, observation(0.005_f32, 1.0_f32))
         .expect("invariant: finite f32 observation");
     assert_eq!(accepted.decision(), StepDecision::Accept);
     assert!((accepted.normalized_error() - (5.0_f32 / 11.0_f32)).abs() <= 8.0 * f32::EPSILON);
     assert!(accepted.scale() > 1.0_f32);
 
     let rejected = controller
-        .assess::<4>(step, 0.022_f32, 1.0_f32)
+        .assess::<4>(step, observation(0.022_f32, 1.0_f32))
         .expect("invariant: finite f32 observation");
     assert_eq!(rejected.decision(), StepDecision::Reject);
     assert!((rejected.normalized_error() - 2.0_f32).abs() <= 8.0 * f32::EPSILON);
     assert!(rejected.scale() < 1.0_f32);
 
     assert_eq!(
-        controller.assess::<4>(step, f32::NAN, 1.0_f32),
+        controller.assess::<4>(step, observation(f32::NAN, 1.0_f32)),
         Err(AdaptiveError::NonFiniteObservation)
     );
 }
@@ -81,26 +83,26 @@ fn adaptive_controller_monomorphizes_mixed_tolerance_for_f32() {
 #[test]
 fn adaptive_controller_reports_invalid_inputs() {
     assert_eq!(
-        AdaptiveController::<f64>::new(0.0, 1.0e-2, 0.9, 0.2, 5.0),
+        build_controller::<f64>(0.0, 1.0e-2, 0.9, 0.2, 5.0),
         Err(AdaptiveError::InvalidParameter(
             AdaptiveParameter::AbsoluteTolerance
         ))
     );
-    let controller = AdaptiveController::<f64>::new(1.0e-3, 1.0e-2, 0.9, 0.2, 5.0)
+    let controller = build_controller::<f64>(1.0e-3, 1.0e-2, 0.9, 0.2, 5.0)
         .expect("invariant: valid controller");
     let step = StepSize::new(Time::from_base(0.1)).expect("invariant: positive fixture");
     assert_eq!(
-        controller.assess::<0>(step, 0.0, 1.0),
+        controller.assess::<0>(step, observation(0.0, 1.0)),
         Err(AdaptiveError::InvalidOrder)
     );
     assert_eq!(
-        controller.assess::<4>(step, f64::NAN, 1.0),
+        controller.assess::<4>(step, observation(f64::NAN, 1.0)),
         Err(AdaptiveError::NonFiniteObservation)
     );
-    let overflow_controller = AdaptiveController::<f64>::new(1.0, f64::MAX, 0.9, 0.2, 5.0)
+    let overflow_controller = build_controller::<f64>(1.0, f64::MAX, 0.9, 0.2, 5.0)
         .expect("invariant: finite parameters satisfy construction");
     assert_eq!(
-        overflow_controller.assess::<4>(step, 1.0, f64::MAX),
+        overflow_controller.assess::<4>(step, observation(1.0, f64::MAX)),
         Err(AdaptiveError::NonFiniteTolerance)
     );
 }

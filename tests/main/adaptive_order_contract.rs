@@ -7,6 +7,8 @@ use horae::{
     time::StepSize,
 };
 
+use super::support::{build_controller, observation};
+
 // The u32-wide limit expressed in usize without a narrowing cast.
 const ORDER_LIMIT: usize = usize::MAX >> (usize::BITS - u32::BITS);
 
@@ -16,8 +18,7 @@ fn fixture<T: FloatElement>() -> (AdaptiveController<T>, StepSize<T>) {
     let two = one + one;
     let quarter = one / (two + two);
     (
-        AdaptiveController::new(one, zero, one, quarter, two)
-            .expect("valid exact controller parameters"),
+        build_controller(one, zero, one, quarter, two).expect("valid exact controller parameters"),
         StepSize::new(Time::from_base(one / two)).expect("positive exact step"),
     )
 }
@@ -26,21 +27,21 @@ fn verify_unsupported_orders<T: FloatElement>() {
     let (controller, step) = fixture::<T>();
     let one = <T as NumericElement>::ONE;
     assert_eq!(
-        controller.assess::<0>(step, one, one),
+        controller.assess::<0>(step, observation(one, one)),
         Err(AdaptiveError::InvalidOrder)
     );
     assert_eq!(
-        controller.assess::<{ ORDER_LIMIT }>(step, one, one),
+        controller.assess::<{ ORDER_LIMIT }>(step, observation(one, one)),
         Err(AdaptiveError::InvalidOrder)
     );
     assert_eq!(
-        controller.assess::<{ usize::MAX }>(step, one, one),
+        controller.assess::<{ usize::MAX }>(step, observation(one, one)),
         Err(AdaptiveError::InvalidOrder)
     );
     // This neighboring unsupported value is representable only on 64-bit hosts.
     #[cfg(target_pointer_width = "64")]
     assert_eq!(
-        controller.assess::<{ ORDER_LIMIT + 1 }>(step, one, one),
+        controller.assess::<{ ORDER_LIMIT + 1 }>(step, observation(one, one)),
         Err(AdaptiveError::InvalidOrder)
     );
 }
@@ -54,7 +55,9 @@ fn verify_supported_orders<T: FloatElement>(epsilon: T) {
     let half = one / two;
     let quarter = half / two;
     // ORDER 1 gives factor 1/sqrt(4) = 1/2, hence suggested step 1/4.
-    let control = controller.assess::<1>(step, four, one).expect("order one");
+    let control = controller
+        .assess::<1>(step, observation(four, one))
+        .expect("order one");
     assert_eq!(
         (
             control.decision(),
@@ -65,8 +68,8 @@ fn verify_supported_orders<T: FloatElement>(epsilon: T) {
         (StepDecision::Reject, four, half, quarter)
     );
     for report in [
-        controller.assess::<{ ORDER_LIMIT - 2 }>(step, zero, one),
-        controller.assess::<{ ORDER_LIMIT - 1 }>(step, zero, one),
+        controller.assess::<{ ORDER_LIMIT - 2 }>(step, observation(zero, one)),
+        controller.assess::<{ ORDER_LIMIT - 1 }>(step, observation(zero, one)),
     ] {
         let report = report.expect("supported upper boundary with zero error");
         assert_eq!(
@@ -75,7 +78,7 @@ fn verify_supported_orders<T: FloatElement>(epsilon: T) {
         );
         assert_eq!(*report.suggested_step().as_time().as_base(), one);
     }
-    let report = controller.assess::<{ ORDER_LIMIT - 1 }>(step, four, one);
+    let report = controller.assess::<{ ORDER_LIMIT - 1 }>(step, observation(four, one));
     // For binary32 the exact factor differs from one by less than
     // half the spacing below one. The rounded proposal cannot progress.
     if epsilon > T::from_f64(1.0e-8) {
@@ -105,9 +108,9 @@ fn verify_observation_precedence<T: FloatElement>(nonfinite: T) {
     let (controller, step) = fixture::<T>();
     let one = <T as NumericElement>::ONE;
     for report in [
-        controller.assess::<0>(step, nonfinite, one),
-        controller.assess::<1>(step, one, nonfinite),
-        controller.assess::<{ usize::MAX }>(step, nonfinite, one),
+        controller.assess::<0>(step, observation(nonfinite, one)),
+        controller.assess::<1>(step, observation(one, nonfinite)),
+        controller.assess::<{ usize::MAX }>(step, observation(nonfinite, one)),
     ] {
         assert_eq!(report, Err(AdaptiveError::NonFiniteObservation));
     }

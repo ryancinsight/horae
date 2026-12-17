@@ -7,8 +7,8 @@ use eunomia::RealField;
 use horae::{
     events::EventSchedule,
     integration::{
-        BackwardEuler, EmbeddedOutputs, ImplicitStepError, ImplicitWorkspace, StepError,
-        StepWorkspace, step_embedded_into, step_implicit_into, step_into,
+        BackwardEuler, EmbeddedOutputs, ImplicitStepError, ImplicitWorkspace, ResidualTolerance,
+        StepError, StepWorkspace, step_embedded_into, step_implicit_into, step_into,
         tableau::{DormandPrince, Euler},
     },
     system::{ExplicitSystem, ImplicitSystem},
@@ -146,7 +146,7 @@ fn implicit_step_errors_before_the_predictor() {
         &[0.0],
         &mut output,
         &mut workspace,
-        1e-5,
+        ResidualTolerance::absolute(1e-5),
     );
     assert!(matches!(
         result,
