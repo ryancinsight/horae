@@ -12,7 +12,8 @@ use aequitas::systems::si::quantities::Time;
 use eunomia::RealField;
 use horae::{
     integration::{
-        BackwardEuler, ImplicitStepError, ImplicitWorkspace, SolveError, step_implicit_into,
+        BackwardEuler, ImplicitStepError, ImplicitWorkspace, ResidualTolerance, SolveError,
+        step_implicit_into,
     },
     system::{ExplicitSystem, ImplicitSystem},
     time::{Instant, StepSize},
@@ -207,7 +208,7 @@ where
         &[initial],
         &mut output,
         &mut workspace,
-        tolerance,
+        ResidualTolerance::absolute(tolerance),
     );
     drop(act);
 

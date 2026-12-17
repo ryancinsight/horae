@@ -2,6 +2,33 @@
 
 All notable changes to Horae are documented in this file.
 
+## [0.8.0] - 2026-12-17
+
+### Breaking
+
+- [major] `AdaptiveController::assess` takes an `AdaptiveObservation`
+  (`absolute_error`, `reference_scale`) instead of two positional scalars.
+  Build a controller with `from_tolerances(AdaptiveTolerances, StepScaleLimits)`.
+  The relative tolerance, safety factor, and scale limits are
+  `aequitas::systems::si::quantities::Dimensionless<T>`. The absolute
+  tolerance and both observation fields stay in the caller-owned state's
+  units: the state slice mixes component units, so they are not a single
+  `Quantity<T, D>`. Positional `AdaptiveController::new` still compiles and
+  is deprecated.
+- [major] `step_implicit_into` takes `ResidualTolerance<T>`, the absolute
+  Newton residual in state units. Pass `ResidualTolerance::absolute(value)`.
+
+### Changed
+
+- [patch] horae-civil-time clock decomposition uses named integer counts
+  (seconds per minute, hour, and day; nanoseconds per second, millisecond,
+  and microsecond). Parsing, formatting, and the represented timestamps are
+  unchanged. `UtcTimestamp` still stores a raw Unix second and a raw
+  nanosecond count until aequitas has an epoch-relative instant and a
+  `Nanosecond` unit
+  ([aequitas#248](https://github.com/ryancinsight/aequitas/issues/248)).
+  The package version stays 0.1.0.
+
 ## [0.7.0] - 2026-12-16
 
 ### Breaking

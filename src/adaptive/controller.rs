@@ -1,8 +1,12 @@
+use aequitas::systems::si::quantities::Dimensionless;
 use eunomia::{FloatElement, NumericElement};
 
 use crate::time::StepSize;
 
-use super::{AdaptiveError, AdaptiveParameter, AdaptiveReport, StepDecision};
+use super::{
+    AdaptiveError, AdaptiveObservation, AdaptiveParameter, AdaptiveReport, AdaptiveTolerances,
+    StepDecision, StepScaleLimits,
+};
 
 /// Monomorphization-time constants derived from the formal method order.
 ///
@@ -51,17 +55,17 @@ const fn exact_float_from_bits(value: usize) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdaptiveController<T> {
     absolute_tolerance: T,
-    relative_tolerance: T,
-    safety_factor: T,
-    minimum_scale: T,
-    maximum_scale: T,
+    relative_tolerance: Dimensionless<T>,
+    safety_factor: Dimensionless<T>,
+    minimum_scale: Dimensionless<T>,
+    maximum_scale: Dimensionless<T>,
 }
 
 impl<T> AdaptiveController<T>
 where
     T: FloatElement,
 {
-    /// Validate controller tolerances and scaling limits.
+    /// Validate named tolerances and scale limits.
     ///
     /// Absolute tolerance, safety, and both scale limits must be finite and
     /// positive. Relative tolerance may be zero. Safety may equal one. The minimum
@@ -72,7 +76,82 @@ where
     ///
     /// Returns [`AdaptiveError::InvalidParameter`] naming the first invalid
     /// input.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aequitas::systems::si::quantities::{Dimensionless, Time};
+    /// use horae::adaptive::{
+    ///     AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepDecision, StepScaleLimits,
+    /// };
+    /// use horae::time::StepSize;
+    ///
+    /// let controller = AdaptiveController::from_tolerances(
+    ///     AdaptiveTolerances {
+    ///         absolute: 1.0e-8,
+    ///         relative: Dimensionless::from_base(1.0e-5),
+    ///     },
+    ///     StepScaleLimits {
+    ///         safety: Dimensionless::from_base(0.9),
+    ///         min: Dimensionless::from_base(0.2),
+    ///         max: Dimensionless::from_base(5.0),
+    ///     },
+    /// )?;
+    /// let step = StepSize::new(Time::from_base(0.1))?;
+    /// let report = controller.assess::<4>(
+    ///     step,
+    ///     AdaptiveObservation {
+    ///         absolute_error: 5.0e-6,
+    ///         reference_scale: 100.0,
+    ///     },
+    /// )?;
+    /// assert_eq!(report.decision(), StepDecision::Accept);
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    pub fn from_tolerances(
+        tolerances: AdaptiveTolerances<T>,
+        limits: StepScaleLimits<T>,
+    ) -> Result<Self, AdaptiveError> {
+        Self::validated(
+            tolerances.absolute,
+            tolerances.relative.into_base(),
+            limits.safety.into_base(),
+            limits.min.into_base(),
+            limits.max.into_base(),
+        )
+    }
+
+    /// Validate controller tolerances and scaling limits.
+    ///
+    /// Prefer [`Self::from_tolerances`]. This positional constructor remains
+    /// for one release so existing callers keep compiling. Its five scalars
+    /// are still easy to swap.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdaptiveError::InvalidParameter`] naming the first invalid
+    /// input.
+    #[deprecated(
+        since = "0.8.0",
+        note = "positional tolerances can be swapped; use `from_tolerances` with `AdaptiveTolerances` and `StepScaleLimits`"
+    )]
     pub fn new(
+        absolute_tolerance: T,
+        relative_tolerance: T,
+        safety_factor: T,
+        minimum_scale: T,
+        maximum_scale: T,
+    ) -> Result<Self, AdaptiveError> {
+        Self::validated(
+            absolute_tolerance,
+            relative_tolerance,
+            safety_factor,
+            minimum_scale,
+            maximum_scale,
+        )
+    }
+
+    fn validated(
         absolute_tolerance: T,
         relative_tolerance: T,
         safety_factor: T,
@@ -103,10 +182,10 @@ where
         )?;
         Ok(Self {
             absolute_tolerance,
-            relative_tolerance,
-            safety_factor,
-            minimum_scale,
-            maximum_scale,
+            relative_tolerance: Dimensionless::from_base(relative_tolerance),
+            safety_factor: Dimensionless::from_base(safety_factor),
+            minimum_scale: Dimensionless::from_base(minimum_scale),
+            maximum_scale: Dimensionless::from_base(maximum_scale),
         })
     }
 
@@ -126,12 +205,40 @@ where
     /// order, or [`AdaptiveError::SuggestedStep`] when scaling cannot produce
     /// a valid positive finite step. Returns [`AdaptiveError::NoRetryProgress`]
     /// if rounding leaves a rejected step unchanged or larger.
+    ///
+    /// # Examples
+    ///
+    /// Positional error and scale arguments no longer type-check:
+    ///
+    /// ```compile_fail,E0061
+    /// use aequitas::systems::si::quantities::{Dimensionless, Time};
+    /// use horae::adaptive::{AdaptiveController, AdaptiveTolerances, StepScaleLimits};
+    /// use horae::time::StepSize;
+    ///
+    /// let controller = AdaptiveController::from_tolerances(
+    ///     AdaptiveTolerances {
+    ///         absolute: 1.0e-8,
+    ///         relative: Dimensionless::from_base(1.0e-5),
+    ///     },
+    ///     StepScaleLimits {
+    ///         safety: Dimensionless::from_base(0.9),
+    ///         min: Dimensionless::from_base(0.2),
+    ///         max: Dimensionless::from_base(5.0),
+    ///     },
+    /// )
+    /// .expect("valid tolerances");
+    /// let step = StepSize::new(Time::from_base(0.1)).expect("positive step");
+    /// let _report = controller.assess::<4>(step, 5.0e-6, 100.0);
+    /// ```
     pub fn assess<const ORDER: usize>(
         &self,
         step: StepSize<T>,
-        absolute_error: T,
-        reference_scale: T,
+        observation: AdaptiveObservation<T>,
     ) -> Result<AdaptiveReport<T>, AdaptiveError> {
+        let AdaptiveObservation {
+            absolute_error,
+            reference_scale,
+        } = observation;
         if !absolute_error.is_finite() || !reference_scale.is_finite() {
             return Err(AdaptiveError::NonFiniteObservation);
         }
@@ -139,11 +246,14 @@ where
             return Err(AdaptiveError::InvalidOrder);
         };
 
+        // Ratios are unwrapped once. The arithmetic below is the scalar kernel.
+        let relative_tolerance = self.relative_tolerance.into_base();
+        let safety_factor = self.safety_factor.into_base();
+        let minimum_scale = self.minimum_scale.into_base();
+        let maximum_scale = self.maximum_scale.into_base();
         let error = absolute_error.abs();
         let scale_reference = reference_scale.abs();
-        let tolerance = self
-            .relative_tolerance
-            .scalar_fmadd(scale_reference, self.absolute_tolerance);
+        let tolerance = relative_tolerance.scalar_fmadd(scale_reference, self.absolute_tolerance);
         if !tolerance.is_finite() {
             return Err(AdaptiveError::NonFiniteTolerance);
         }
@@ -155,13 +265,12 @@ where
             StepDecision::Reject
         };
         let scale = if normalized_error == <T as NumericElement>::ZERO {
-            self.maximum_scale
+            maximum_scale
         } else {
-            let raw_scale =
-                self.safety_factor / normalized_error.powf(T::from_f64(exponent_reciprocal));
+            let raw_scale = safety_factor / normalized_error.powf(T::from_f64(exponent_reciprocal));
             raw_scale
-                .max_scalar(self.minimum_scale)
-                .min_scalar(self.maximum_scale)
+                .max_scalar(minimum_scale)
+                .min_scalar(maximum_scale)
         };
         let suggested_step = step.scaled(scale).map_err(AdaptiveError::SuggestedStep)?;
         // Either powf or the final typed multiplication can round away shrinkage.

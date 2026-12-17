@@ -1,4 +1,7 @@
-use super::{NANOS_PER_SECOND, SECONDS_PER_DAY, UtcTimestamp};
+use super::{
+    HOURS_PER_DAY, MINUTES_PER_HOUR, NANOS_PER_SECOND, NANOSECOND_FRACTION_DIGITS, SECONDS_PER_DAY,
+    SECONDS_PER_HOUR, SECONDS_PER_MINUTE, UtcTimestamp,
+};
 use crate::{CivilDate, CivilTimeError};
 use core::str::FromStr;
 
@@ -26,7 +29,10 @@ impl FromStr for UtcTimestamp {
         let hours = digits(&prefix[11..13])?;
         let minutes = digits(&prefix[14..16])?;
         let seconds = digits(&prefix[17..19])?;
-        if hours > 23 || minutes > 59 || seconds > 60 {
+        if hours > HOURS_PER_DAY - 1
+            || minutes > MINUTES_PER_HOUR - 1
+            || seconds > SECONDS_PER_MINUTE
+        {
             return Err(CivilTimeError::InvalidTimestamp);
         }
         let (nanos, tail) = parse_fraction(tail)?;
@@ -34,10 +40,12 @@ impl FromStr for UtcTimestamp {
 
         // The four-digit date and one-day-wide offset keep this sum inside
         // i64. Range-check again after applying the offset across midnight.
-        let day_seconds = hours * 3600 + minutes * 60 + seconds.min(59);
+        let day_seconds = hours * SECONDS_PER_HOUR
+            + minutes * SECONDS_PER_MINUTE
+            + seconds.min(SECONDS_PER_MINUTE - 1);
         let unix_seconds = date.unix_days() * SECONDS_PER_DAY + i64::from(day_seconds) - utc_offset;
         let mut instant = Self::from_unix_parts(unix_seconds, nanos)?;
-        if seconds == 60 {
+        if seconds == SECONDS_PER_MINUTE {
             instant.nanos += NANOS_PER_SECOND;
         }
         Ok(instant)
@@ -62,12 +70,17 @@ fn parse_fraction(tail: &[u8]) -> Result<(u32, &[u8]), CivilTimeError> {
         .iter()
         .take_while(|digit| digit.is_ascii_digit())
         .count();
-    if !(1..=9).contains(&length) {
+    let fraction_digits =
+        usize::try_from(NANOSECOND_FRACTION_DIGITS).map_err(|_| CivilTimeError::InvalidFraction)?;
+    if !(1..=fraction_digits).contains(&length) {
         return Err(CivilTimeError::InvalidFraction);
     }
     let (number, offset) = fraction.split_at(length);
     let length = u32::try_from(length).map_err(|_| CivilTimeError::InvalidFraction)?;
-    Ok((digits(number)? * 10_u32.pow(9 - length), offset))
+    Ok((
+        digits(number)? * 10_u32.pow(NANOSECOND_FRACTION_DIGITS - length),
+        offset,
+    ))
 }
 
 fn parse_offset(offset: &[u8]) -> Result<i64, CivilTimeError> {
@@ -79,9 +92,9 @@ fn parse_offset(offset: &[u8]) -> Result<i64, CivilTimeError> {
     };
     let hours = digits(&offset[1..3])?;
     let minutes = digits(&offset[4..6])?;
-    if hours > 23 || minutes > 59 {
+    if hours > HOURS_PER_DAY - 1 || minutes > MINUTES_PER_HOUR - 1 {
         return Err(CivilTimeError::InvalidTimestamp);
     }
-    let seconds = i64::from(hours * 3600 + minutes * 60);
+    let seconds = i64::from(hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE);
     Ok(if *sign == b'-' { -seconds } else { seconds })
 }

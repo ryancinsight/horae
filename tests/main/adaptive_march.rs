@@ -24,8 +24,10 @@ use std::{
 
 use aequitas::systems::si::quantities::Time;
 use eunomia::{F32, F64, NumericElement, RealField};
+
+use super::support::{build_controller, observation};
 use horae::{
-    adaptive::{AdaptiveController, StepDecision},
+    adaptive::StepDecision,
     integration::{EmbeddedOutputs, StepWorkspace, step_embedded_into, tableau::DormandPrince},
     system::ExplicitSystem,
     time::{Instant, StepSize},
@@ -206,7 +208,7 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
     let absolute = T::from_f64(parameters.absolute_tolerance);
     let relative = T::from_f64(parameters.relative_tolerance);
     let safety = T::from_f64(SAFETY_FACTOR);
-    let controller = AdaptiveController::<T>::new(
+    let controller = build_controller(
         absolute,
         relative,
         safety,
@@ -264,7 +266,7 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
         let (primary, error, end) = trial(time, step_value, state, &mut workspace);
         let step = StepSize::new(Time::from_base(step_value)).expect("invariant: positive step");
         let report = controller
-            .assess::<ORDER>(step, error[0], primary[0])
+            .assess::<ORDER>(step, observation(error[0], primary[0]))
             .expect("invariant: finite observation");
         // A controller that halves the normalized error (the quotient by twice
         // the tolerance) fails here, not at the deviation bound.
