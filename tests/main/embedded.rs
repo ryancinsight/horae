@@ -161,6 +161,94 @@ fn embedded_error_of_a_state_independent_rate_ignores_large_state_offsets() {
     assert_quartic_defect_is_offset_invariant::<eunomia::F16>(0.5, 0.15);
 }
 
+struct InitialImpulseRate<T>(T);
+
+impl<T: FloatElement> ExplicitSystem<T> for InitialImpulseRate<T> {
+    type Error = Infallible;
+
+    fn evaluate(
+        &self,
+        time: Instant<T>,
+        _state: &[T],
+        derivative: &mut [T],
+    ) -> Result<(), Infallible> {
+        derivative[0] = if *time.as_time().as_base() == T::ZERO {
+            self.0
+        } else {
+            T::ZERO
+        };
+        Ok(())
+    }
+}
+
+fn assert_initial_impulse_defect<T: FloatElement>(h: f64, slope: f64, relative_bound: f64) {
+    let start = Instant::new(Time::from_base(T::ZERO)).expect("finite start");
+    let step = StepSize::new(Time::from_base(T::from_f64(h))).expect("positive step");
+    let mut primary = [T::ZERO];
+    let mut defect = [T::ZERO];
+    let mut workspace = StepWorkspace::<T, 7>::new(1).expect("nonempty workspace");
+    let rate = InitialImpulseRate(T::from_f64(slope));
+    let report = step_embedded_into(
+        &rate,
+        DormandPrince,
+        start,
+        step,
+        &[T::ZERO],
+        EmbeddedOutputs::new(&mut primary, &mut defect),
+        &mut workspace,
+    )
+    .expect("finite stages");
+    let mut plain = [T::ZERO];
+    let plain_report = step_into(
+        &rate,
+        DormandPrince,
+        start,
+        step,
+        &[T::ZERO],
+        &mut plain,
+        &mut workspace,
+    )
+    .expect("finite stages");
+    assert_eq!(report, plain_report);
+    assert_eq!(primary[0].to_f64().to_bits(), plain[0].to_f64().to_bits());
+    // Only the stage at t=0 is nonzero; b0 - b_hat0 = 71/57600.
+    let exact = (h * slope) * (71.0 / 57_600.0);
+    let computed = defect[0].to_f64();
+    assert!(
+        (computed - exact).abs() <= exact * relative_bound,
+        "{} defect {computed} disagrees with {exact} for h={h}",
+        type_name::<T>()
+    );
+}
+
+#[test]
+fn dormand_prince_defect_weights_support_native_range_scaling() {
+    let weights = DormandPrince::B
+        .into_iter()
+        .zip(DormandPrince::B_EMBEDDED)
+        .map(|(b, b_embedded)| (b - b_embedded).abs());
+    assert!(
+        weights
+            .clone()
+            .filter(|w| *w > 0.0)
+            .all(|w| w > 1.0 / 1024.0)
+    );
+    assert!(weights.sum::<f64>() < 1.0);
+}
+
+#[test]
+fn embedded_error_preserves_range_for_subnormal_steps() {
+    assert_initial_impulse_defect::<eunomia::F16>(258.0 * 2.0_f64.powi(-24), 1024.0, 0.002);
+    assert_initial_impulse_defect::<f32>(258.0 * 2.0_f64.powi(-149), 2.0_f64.powi(120), 1e-7);
+    assert_initial_impulse_defect::<f64>(258.0 * f64::from_bits(1), 2.0_f64.powi(1000), 1e-13);
+}
+
+#[test]
+fn embedded_error_does_not_first_multiply_unweighted_step_and_slope() {
+    // 512 * 128 overflows binary16, but with b0 - b_hat0 the defect is ~81.
+    assert_initial_impulse_defect::<eunomia::F16>(512.0, 128.0, 0.001);
+}
+
 #[test]
 fn embedded_step_validates_error_estimate_dimension_before_evaluation() {
     let start = Instant::new(Time::from_base(0.0)).expect("invariant: finite fixture");
