@@ -19,8 +19,11 @@ const MAX_SECOND: i64 = (calendar::MAX_UNIX_DAY + 1) * SECONDS_PER_DAY - 1;
 
 /// A UTC instant with nanosecond precision and a four-digit Gregorian year.
 ///
-/// The display and string conversion use RFC 3339. Alternate display uses
-/// the human-readable UTC report label with second precision.
+/// The display and string conversion use RFC 3339 syntax. A seconds field of
+/// 60 must fall at 23:59 UTC on the last day of a Gregorian month after
+/// applying the offset. This checks its position, not whether a leap second
+/// was announced for that date. Alternate display uses the human-readable
+/// UTC report label with second precision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UtcTimestamp {
     // TODO(aequitas#248): epoch-relative instant. aequitas 0.11.0 has no

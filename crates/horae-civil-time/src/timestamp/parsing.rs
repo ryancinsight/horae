@@ -46,6 +46,13 @@ impl FromStr for UtcTimestamp {
         let unix_seconds = date.unix_days() * SECONDS_PER_DAY + i64::from(day_seconds) - utc_offset;
         let mut instant = Self::from_unix_parts(unix_seconds, nanos)?;
         if seconds == SECONDS_PER_MINUTE {
+            // RFC 3339 section 5.7 specifies the position in UTC, not local time.
+            if unix_seconds.rem_euclid(SECONDS_PER_DAY) != SECONDS_PER_DAY - 1
+                || !CivilDate::from_unix_days(unix_seconds.div_euclid(SECONDS_PER_DAY))?
+                    .is_month_end()
+            {
+                return Err(CivilTimeError::InvalidTimestamp);
+            }
             instant.nanos += NANOS_PER_SECOND;
         }
         Ok(instant)
