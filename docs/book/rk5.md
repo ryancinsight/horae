@@ -14,7 +14,7 @@ the selected `T: eunomia::FloatElement` at the arithmetic boundary.
 ## One embedded step
 
 `step_embedded_into` takes an [`EmbeddedOutputs`] pair, writes the fifth-order
-result to its primary slice, and writes `output - embedded_output` to its
+result to its primary slice, and writes the signed difference `h · Σ (bᵢ − b̂ᵢ) · kᵢ` to its
 error-estimate slice:
 
 ```rust

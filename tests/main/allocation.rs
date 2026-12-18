@@ -9,8 +9,12 @@
 use core::convert::Infallible;
 
 use aequitas::systems::si::quantities::Time;
+use eunomia::FloatElement;
 use horae::{
-    integration::{StepWorkspace, step_into, tableau::Rk4},
+    integration::{
+        EmbeddedOutputs, StepWorkspace, step_embedded_into, step_into,
+        tableau::{DormandPrince, Rk4},
+    },
     system::ExplicitSystem,
     time::{Instant, StepSize},
 };
@@ -56,4 +60,52 @@ fn repeated_steps_allocate_nothing_after_workspace_construction() {
     });
 
     assert_eq!(change, AllocationDelta::default());
+}
+
+struct UnitRate;
+
+impl<T: FloatElement> ExplicitSystem<T> for UnitRate {
+    type Error = Infallible;
+
+    fn evaluate(
+        &self,
+        _time: Instant<T>,
+        _state: &[T],
+        derivative: &mut [T],
+    ) -> Result<(), Self::Error> {
+        derivative.fill(T::ONE);
+        Ok(())
+    }
+}
+
+fn assert_embedded_does_not_allocate<T: FloatElement>(h: T) {
+    let mut workspace = StepWorkspace::<T, 7>::new(4).expect("nonempty workspace");
+    let input = [T::ZERO; 4];
+    let mut output = [T::ZERO; 4];
+    let mut defect = [T::ZERO; 4];
+    let step = StepSize::new(Time::from_base(h)).expect("positive step");
+    let start = Instant::new(Time::from_base(T::ZERO)).expect("finite start");
+    let ((), change) = measure(|| {
+        for _ in 0..16 {
+            let report = step_embedded_into(
+                &UnitRate,
+                DormandPrince,
+                start,
+                step,
+                &input,
+                EmbeddedOutputs::new(&mut output, &mut defect),
+                &mut workspace,
+            )
+            .expect("invariant: infallible system");
+            assert_eq!(report.evaluations(), 7);
+        }
+    });
+    assert_eq!(change, AllocationDelta::default());
+}
+
+#[test]
+fn embedded_normal_scaled_and_narrow_steps_do_not_allocate() {
+    assert_embedded_does_not_allocate(0.01_f64);
+    assert_embedded_does_not_allocate(f64::from_bits(258));
+    assert_embedded_does_not_allocate(eunomia::F16::from_f64(0.01));
 }

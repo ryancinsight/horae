@@ -1,5 +1,5 @@
 use aequitas::systems::si::quantities::Time;
-use eunomia::FloatElement;
+use eunomia::{FloatElement, NumericElement};
 
 use crate::{
     system::ExplicitSystem,
@@ -63,11 +63,11 @@ where
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
     evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    let mut results = [output];
+    output.copy_from_slice(state);
     combine::<T, 1, STAGES>(
-        &mut results,
-        state,
-        *step.as_time().as_base(),
+        &mut [output],
+        dimension,
+        [*step.as_time().as_base()],
         &workspace.derivatives,
         &[&workspace.coefficients.b],
     );
@@ -78,10 +78,11 @@ where
 /// Advance `state` with an embedded explicit Runge--Kutta pair.
 ///
 /// The primary higher-order result is written to `outputs.primary`. The
-/// caller-owned `outputs.error_estimate` receives the primary result minus the
-/// embedded result, so its componentwise absolute value is the local error
-/// observation for an adaptive controller.
-/// Both results reuse the same stage derivatives and perform no allocation.
+/// caller-owned `outputs.error_estimate` receives the signed difference
+/// directly as `h · Σ (bᵢ − b̂ᵢ) · kᵢ`, without subtracting two rounded
+/// states. Its componentwise absolute value is the local error observation for
+/// an adaptive controller. Both outputs reuse the same stage derivatives and
+/// perform no allocation.
 ///
 /// # Errors
 ///
@@ -116,22 +117,87 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    workspace.prepare_embedded::<Method>();
     evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    let mut results = [output, error_estimate];
-    combine::<T, 2, STAGES>(
-        &mut results,
-        state,
-        *step.as_time().as_base(),
-        &workspace.derivatives,
-        &[&workspace.coefficients.b, &workspace.embedded],
-    );
-    let [primary, embedded] = &mut results;
-    for (result, estimate) in primary.iter().zip(embedded.iter_mut()) {
-        *estimate = *result - *estimate;
+    output.copy_from_slice(state);
+    let step_value = *step.as_time().as_base();
+    if T::BYTE_WIDTH < 4 {
+        combine::<T, 1, STAGES>(
+            &mut [output],
+            dimension,
+            [step_value],
+            &workspace.derivatives,
+            &[&workspace.coefficients.b],
+        );
+        narrow_defect::<T, Method, STAGES>(error_estimate, step_value, &workspace.derivatives);
+    } else {
+        workspace.prepare_error_weights::<Method>();
+        let shift = defect_scale(step_value);
+        let defect_step = if shift == 0 {
+            step_value
+        } else {
+            step_value.scale_binary(shift)
+        };
+        error_estimate.fill(<T as NumericElement>::ZERO);
+        combine::<T, 2, STAGES>(
+            &mut [output, error_estimate],
+            dimension,
+            [step_value, defect_step],
+            &workspace.derivatives,
+            &[&workspace.coefficients.b, &workspace.error_weights],
+        );
+        if shift != 0 {
+            for estimate in error_estimate {
+                *estimate = estimate.scale_binary(-shift);
+            }
+        }
     }
 
     Ok(StepReport::new(start, end, step, STAGES))
+}
+
+/// Keep native error prefactors normal for very small native steps. The sole
+/// sealed embedded tableau has every nonzero `|b - b_hat| > 2^-10`. At these
+/// cutoffs even the smallest subnormal step can be shifted to keep its
+/// prefactors normal; the shifted step remains < 1, and the sum of absolute
+/// defect weights is < 1, so finite slopes cannot overflow the defect lane.
+fn defect_scale<T: FloatElement>(step: T) -> i32 {
+    const TINY_BINARY32_STEP: f64 = f64::from_bits((1023 - 112) << 52);
+    const TINY_BINARY64_STEP: f64 = f64::from_bits((1023 - 1008) << 52);
+    if T::BYTE_WIDTH == 4 {
+        if step < T::from_f64(TINY_BINARY32_STEP) {
+            36
+        } else {
+            0
+        }
+    } else if step < T::from_f64(TINY_BINARY64_STEP) {
+        64
+    } else {
+        0
+    }
+}
+
+/// Use the tableau's binary64 precision for narrow formats. In particular,
+/// neither the coefficient nor the partially weighted stage needs to fit in
+/// the state format. All narrow Eunomia formats have exponent ranges no
+/// wider than binary32; the weighted dot and duration fit in binary64.
+fn narrow_defect<T, Method, const STAGES: usize>(output: &mut [T], step: T, derivatives: &[T])
+where
+    T: FloatElement,
+    Method: EmbeddedExplicitTableau<STAGES>,
+{
+    let weights = core::array::from_fn::<_, STAGES, _>(|i| Method::B[i] - Method::B_EMBEDDED[i]);
+    let dimension = output.len();
+    let slopes = core::array::from_fn::<_, STAGES, _>(|stage| {
+        stage_derivative(derivatives, stage, dimension)
+    });
+    let h = step.to_f64();
+    for (component, result) in output.iter_mut().enumerate() {
+        let mut defect = 0.0_f64;
+        for (weight, stage) in weights.into_iter().zip(slopes) {
+            defect = weight.scalar_fmadd(stage[component].to_f64(), defect);
+        }
+        *result = T::from_f64(h * defect);
+    }
 }
 
 fn evaluate_stages<T, System, const STAGES: usize>(
@@ -190,28 +256,24 @@ fn stage_derivative<T>(derivatives: &[T], stage: usize, dimension: usize) -> &[T
 
 /// Accumulate `N` weighted stage-derivative combinations over one workspace.
 ///
-/// Every `outputs[n]` is reset to `state` and then receives
-/// `state + step · Σ_stage weights[n][stage] · k_stage`, so `N == 1` is a plain
-/// Runge--Kutta combination and `N == 2` produces the primary and embedded
-/// pair from the same stage derivatives. `N` and `STAGES` are const-generic and
-/// the weights are already converted to `T`, so the loops monomorphize with no
-/// dynamic dispatch and no per-stage scalar conversion.
+/// Each initialized output receives `step · Σ_stage weights[n][stage] · k_stage`.
+/// The primary starts from the state; the error lane starts from zero.
+/// The const-generic loops share stage loads with no dynamic dispatch or
+/// per-stage scalar conversion.
 fn combine<T, const N: usize, const STAGES: usize>(
     outputs: &mut [&mut [T]; N],
-    state: &[T],
-    step_value: T,
+    dimension: usize,
+    step_values: [T; N],
     derivatives: &[T],
     weights: &[&[T; STAGES]; N],
 ) where
     T: FloatElement,
 {
-    let dimension = state.len();
-    for output in outputs.iter_mut() {
-        output.copy_from_slice(state);
-    }
     for stage in 0..STAGES {
         let derivative = stage_derivative(derivatives, stage, dimension);
-        for (output, stage_weights) in outputs.iter_mut().zip(weights) {
+        for ((output, stage_weights), step_value) in
+            outputs.iter_mut().zip(weights).zip(step_values)
+        {
             let factor = step_value * stage_weights[stage];
             for (result, slope) in output.iter_mut().zip(derivative) {
                 *result = factor.scalar_fmadd(*slope, *result);
