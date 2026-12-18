@@ -1,5 +1,5 @@
 use aequitas::systems::si::quantities::Time;
-use eunomia::FloatElement;
+use eunomia::{FloatElement, NumericElement};
 
 use crate::{
     system::ExplicitSystem,
@@ -63,10 +63,10 @@ where
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
     evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    let mut results = [output];
+    output.copy_from_slice(state);
     combine::<T, 1, STAGES>(
-        &mut results,
-        state,
+        &mut [output],
+        dimension,
         *step.as_time().as_base(),
         &workspace.derivatives,
         &[&workspace.coefficients.b],
@@ -78,10 +78,11 @@ where
 /// Advance `state` with an embedded explicit Runge--Kutta pair.
 ///
 /// The primary higher-order result is written to `outputs.primary`. The
-/// caller-owned `outputs.error_estimate` receives the primary result minus the
-/// embedded result, so its componentwise absolute value is the local error
-/// observation for an adaptive controller.
-/// Both results reuse the same stage derivatives and perform no allocation.
+/// caller-owned `outputs.error_estimate` receives the signed difference
+/// directly as `h · Σ (bᵢ − b̂ᵢ) · kᵢ`, without subtracting two rounded
+/// states. Its componentwise absolute value is the local error observation for
+/// an adaptive controller. Both outputs reuse the same stage derivatives and
+/// perform no allocation.
 ///
 /// # Errors
 ///
@@ -116,20 +117,17 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    workspace.prepare_embedded::<Method>();
+    workspace.prepare_error_weights::<Method>();
     evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    let mut results = [output, error_estimate];
+    output.copy_from_slice(state);
+    error_estimate.fill(<T as NumericElement>::ZERO);
     combine::<T, 2, STAGES>(
-        &mut results,
-        state,
+        &mut [output, error_estimate],
+        dimension,
         *step.as_time().as_base(),
         &workspace.derivatives,
-        &[&workspace.coefficients.b, &workspace.embedded],
+        &[&workspace.coefficients.b, &workspace.error_weights],
     );
-    let [primary, embedded] = &mut results;
-    for (result, estimate) in primary.iter().zip(embedded.iter_mut()) {
-        *estimate = *result - *estimate;
-    }
 
     Ok(StepReport::new(start, end, step, STAGES))
 }
@@ -190,25 +188,19 @@ fn stage_derivative<T>(derivatives: &[T], stage: usize, dimension: usize) -> &[T
 
 /// Accumulate `N` weighted stage-derivative combinations over one workspace.
 ///
-/// Every `outputs[n]` is reset to `state` and then receives
-/// `state + step · Σ_stage weights[n][stage] · k_stage`, so `N == 1` is a plain
-/// Runge--Kutta combination and `N == 2` produces the primary and embedded
-/// pair from the same stage derivatives. `N` and `STAGES` are const-generic and
-/// the weights are already converted to `T`, so the loops monomorphize with no
-/// dynamic dispatch and no per-stage scalar conversion.
+/// Each initialized output receives `step · Σ_stage weights[n][stage] · k_stage`.
+/// The primary starts from the state; the error lane starts from zero.
+/// The const-generic loops share stage loads with no dynamic dispatch or
+/// per-stage scalar conversion.
 fn combine<T, const N: usize, const STAGES: usize>(
     outputs: &mut [&mut [T]; N],
-    state: &[T],
+    dimension: usize,
     step_value: T,
     derivatives: &[T],
     weights: &[&[T; STAGES]; N],
 ) where
     T: FloatElement,
 {
-    let dimension = state.len();
-    for output in outputs.iter_mut() {
-        output.copy_from_slice(state);
-    }
     for stage in 0..STAGES {
         let derivative = stage_derivative(derivatives, stage, dimension);
         for (output, stage_weights) in outputs.iter_mut().zip(weights) {

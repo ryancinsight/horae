@@ -51,9 +51,9 @@ pub struct StepWorkspace<T, const STAGES: usize> {
     pub(crate) derivatives: Box<[T]>,
     pub(crate) stage_state: Box<[T]>,
     pub(crate) coefficients: TableauCoefficients<T, STAGES>,
-    pub(crate) embedded: [T; STAGES],
+    pub(crate) error_weights: [T; STAGES],
     coefficients_ready: bool,
-    embedded_ready: bool,
+    error_weights_ready: bool,
     dimension: usize,
 }
 
@@ -87,9 +87,9 @@ where
                 b: [<T as NumericElement>::ZERO; STAGES],
                 c: [<T as NumericElement>::ZERO; STAGES],
             },
-            embedded: [<T as NumericElement>::ZERO; STAGES],
+            error_weights: [<T as NumericElement>::ZERO; STAGES],
             coefficients_ready: false,
-            embedded_ready: false,
+            error_weights_ready: false,
             dimension,
         })
     }
@@ -124,16 +124,18 @@ where
         }
     }
 
-    /// Convert `Method`'s embedded weights into this workspace once.
+    /// Convert `Method`'s signed primary-minus-embedded weights once.
     ///
     /// See [`Self::prepare`] for why one conversion per workspace is sound.
-    pub(crate) fn prepare_embedded<Method>(&mut self)
+    pub(crate) fn prepare_error_weights<Method>(&mut self)
     where
         Method: EmbeddedExplicitTableau<STAGES>,
     {
-        if !self.embedded_ready {
-            self.embedded = Method::B_EMBEDDED.map(T::from_f64);
-            self.embedded_ready = true;
+        if !self.error_weights_ready {
+            // Subtract in the tableau's precision, before converting to T.
+            self.error_weights =
+                core::array::from_fn(|i| T::from_f64(Method::B[i] - Method::B_EMBEDDED[i]));
+            self.error_weights_ready = true;
         }
     }
 }

@@ -3,10 +3,10 @@
 use core::{any::type_name, convert::Infallible};
 
 use aequitas::systems::si::quantities::Time;
-use eunomia::{F32, F64, RealField};
+use eunomia::{F32, F64, FloatElement, RealField};
 use horae::{
     integration::{
-        EmbeddedOutputs, SliceRole, StepError, StepWorkspace, step_embedded_into,
+        EmbeddedOutputs, SliceRole, StepError, StepWorkspace, step_embedded_into, step_into,
         tableau::{DormandPrince, EmbeddedExplicitTableau, ExplicitTableau},
     },
     system::ExplicitSystem,
@@ -15,7 +15,7 @@ use horae::{
 
 struct FourthDegreeRate;
 
-impl<T: RealField> ExplicitSystem<T> for FourthDegreeRate {
+impl<T: FloatElement> ExplicitSystem<T> for FourthDegreeRate {
     type Error = Infallible;
 
     fn evaluate(
@@ -30,7 +30,7 @@ impl<T: RealField> ExplicitSystem<T> for FourthDegreeRate {
     }
 }
 
-fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1]) {
+fn run<T: FloatElement>(rate: &FourthDegreeRate, step_value: T, initial: T) -> ([T; 1], [T; 1]) {
     let start = Instant::new(Time::from_base(T::from_f64(0.0))).expect("invariant: finite fixture");
     let step =
         StepSize::new(Time::from_base(step_value)).expect("invariant: positive finite fixture");
@@ -42,7 +42,7 @@ fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1])
         DormandPrince,
         start,
         step,
-        &[T::from_f64(0.0)],
+        &[initial],
         EmbeddedOutputs::new(&mut output, &mut error),
         &mut workspace,
     )
@@ -53,6 +53,19 @@ fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1])
         report.end(),
         start.advance(step).expect("invariant: finite end")
     );
+    let mut plain = [T::from_f64(0.0)];
+    let plain_report = step_into(
+        rate,
+        DormandPrince,
+        start,
+        step,
+        &[initial],
+        &mut plain,
+        &mut workspace,
+    )
+    .expect("invariant: polynomial rate is infallible");
+    assert_eq!(plain_report, report);
+    assert_eq!(output[0].to_f64().to_bits(), plain[0].to_f64().to_bits());
     (output, error)
 }
 
@@ -81,8 +94,8 @@ where
     let rate = FourthDegreeRate;
     let large = T::from_f64(0.5);
     let small = T::from_f64(0.25);
-    let (large_output, large_error) = run::<T>(&rate, large);
-    let (small_output, small_error) = run::<T>(&rate, small);
+    let (large_output, large_error) = run::<T>(&rate, large, T::from_f64(0.0));
+    let (small_output, small_error) = run::<T>(&rate, small, T::from_f64(0.0));
 
     // The fifth-order primary result integrates t^4 exactly in exact
     // arithmetic, so the deviation is rounding alone.
@@ -120,6 +133,32 @@ fn embedded_step_matches_polynomial_oracle_and_scales_error_estimate() {
     // they multiply differs, which is the point of instantiating both.
     assert_polynomial_oracle_and_error_scaling::<f64>(128.0, 1.0e4);
     assert_polynomial_oracle_and_error_scaling::<f32>(128.0, 1.0e4);
+}
+
+fn assert_quartic_defect_is_offset_invariant<T: FloatElement>(step: f64, relative_bound: f64) {
+    // Exact rational quadrature of t^4: the primary coefficient is 1/5,
+    // and the embedded coefficient is 53929/270000.
+    let exact = (71.0 / 270_000.0) * step.powi(5);
+    let h = T::from_f64(step);
+    let (_, [baseline]) = run(&FourthDegreeRate, h, T::from_f64(0.0));
+    for initial in [1.0, -1.0, 1000.0] {
+        let (_, [error]) = run(&FourthDegreeRate, h, T::from_f64(initial));
+        assert_eq!(error, baseline, "nonzero state offset changed the estimate");
+        assert!(
+            (error.to_f64() - exact).abs() <= exact * relative_bound,
+            "{} signed estimate {error:?} disagrees with rational reference {exact}",
+            type_name::<T>()
+        );
+    }
+}
+
+#[test]
+fn embedded_error_of_a_state_independent_rate_ignores_large_state_offsets() {
+    assert_quartic_defect_is_offset_invariant::<f64>(0.125, 1e-12);
+    assert_quartic_defect_is_offset_invariant::<f32>(0.125, 2e-4);
+    // F16 uses a larger step to keep the estimate resolvable. The finite
+    // sum of rounded stage terms remains conditioned by their cancellation.
+    assert_quartic_defect_is_offset_invariant::<eunomia::F16>(0.5, 0.15);
 }
 
 #[test]
