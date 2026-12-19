@@ -59,6 +59,34 @@ fn embedded_step(step_value: f64, state: [f64; 1]) -> ([f64; 1], [f64; 1]) {
 }
 
 #[test]
+fn embedded_order_retries_below_tolerance_on_the_first_suggestion() {
+    let initial = [1.0];
+    let (state, error) = embedded_step(0.5, initial);
+    // Hold the reference fixed and choose a ratio where neither proposal is
+    // clamped and the primary-order exponent produces a second rejection.
+    let controller = build_controller::<f64>(error[0].abs() / 256.0, 0.0, 0.9, 0.01, 5.0)
+        .expect("valid controller");
+    let step = StepSize::new(Time::from_base(0.5)).expect("positive step");
+    let observed = observation(error[0], state[0]);
+    let correct = controller
+        .assess_embedded(DormandPrince, step, observed)
+        .expect("finite estimate");
+    let wrong = controller
+        .assess::<5>(step, observed)
+        .expect("finite estimate");
+    assert_eq!(correct.decision(), StepDecision::Reject);
+    let retry = |proposal: StepSize<f64>| {
+        let (state, error) = embedded_step(*proposal.as_time().as_base(), initial);
+        controller
+            .assess_embedded(DormandPrince, proposal, observation(error[0], state[0]))
+            .expect("finite estimate")
+            .decision()
+    };
+    assert_eq!(retry(correct.suggested_step()), StepDecision::Accept);
+    assert_eq!(retry(wrong.suggested_step()), StepDecision::Reject);
+}
+
+#[test]
 fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
     // Tolerances tight enough that a fifth-order estimate at this step exceeds
     // them by a wide margin, so the loop — not a single lucky proposal — is
@@ -70,7 +98,8 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
 
     let (coarse_state, coarse_error) = embedded_step(step_value, initial);
     let first = controller
-        .assess::<5>(
+        .assess_embedded(
+            DormandPrince,
             StepSize::new(Time::from_base(step_value)).expect("invariant: positive step"),
             observation(coarse_error[0], coarse_state[0]),
         )
@@ -87,12 +116,8 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
         first.normalized_error()
     );
 
-    // Each rejection shrinks the step by at most the controller's clamp (0.2),
-    // and the local error is O(h^5), so one rejection divides the normalized
-    // error by at least 0.2^5 = 3125. From the first report's value, the
-    // rejections still needed are bounded by log(e_0) / log(3125); eight is
-    // that bound with room, and the loop asserting it is what proves the
-    // controller drives itself to a decision rather than stalling.
+    // The progress test is deliberately bounded; the separate first-retry
+    // regression distinguishes the embedded exponent from the primary one.
     let bound = 8;
     let mut report = first;
     let mut rejections = 0;
@@ -112,7 +137,7 @@ fn a_real_error_estimate_drives_the_step_down_until_the_controller_accepts() {
         step_value = retry_value;
         let (state, error) = embedded_step(step_value, initial);
         report = controller
-            .assess::<5>(retry, observation(error[0], state[0]))
+            .assess_embedded(DormandPrince, retry, observation(error[0], state[0]))
             .expect("invariant: finite observation");
     }
     assert!(
@@ -164,10 +189,18 @@ fn a_step_the_controller_accepts_stays_accepted_when_it_is_re_taken() {
     );
 
     let first = controller
-        .assess::<5>(step, observation(first_error[0], first_state[0]))
+        .assess_embedded(
+            DormandPrince,
+            step,
+            observation(first_error[0], first_state[0]),
+        )
         .expect("invariant: finite observation");
     let second = controller
-        .assess::<5>(step, observation(second_error[0], second_state[0]))
+        .assess_embedded(
+            DormandPrince,
+            step,
+            observation(second_error[0], second_state[0]),
+        )
         .expect("invariant: finite observation");
     assert_eq!(first.decision(), StepDecision::Accept);
     assert_eq!(second.decision(), first.decision());
