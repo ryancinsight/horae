@@ -414,7 +414,7 @@ verified; each carries its own acceptance oracle.
 - Scope: `tests/`. Non-goals: no controller API change.
 - Acceptance oracle: a test drives `step_embedded_into` on a system with a
   closed-form solution, feeds the resulting error-estimate slice and state
-  scale into `AdaptiveController::assess::<5>`, asserts a `Reject` at a step
+  scale into `AdaptiveController::assess_embedded`, asserts a `Reject` at a step
   that exceeds tolerance, re-steps at the suggested step, asserts `Accept`,
   and asserts the accepted state against the closed-form oracle within a
   derived bound.
@@ -423,7 +423,7 @@ verified; each carries its own acceptance oracle.
   `examples/ordered_decay.rs:57`) pass hand-written error values; the
   estimator-to-controller composition is untested.
 - **Delivered 2026-09-02** as `tests/adaptive_loop.rs`. A real
-  `step_embedded_into` estimate on `y' = -y` drives `assess::<5>`: the coarse
+  `step_embedded_into` estimate on `y' = -y` drives `assess_embedded`: the coarse
   step is rejected, each proposal is asserted strictly smaller, the loop runs
   to `Accept`, and the accepted state is asserted against `e^(-h)` within twice
   the local error the controller just certified — the estimate is accurate to

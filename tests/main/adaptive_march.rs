@@ -71,8 +71,6 @@ const NORMALIZATION_EPSILONS: f64 = 3.0;
 /// Earliest start of the clipped final step. `END_TIME - t` is exact for
 /// `END_TIME / 2 <= t <= END_TIME` (Sterbenz), so the step ends on `END_TIME`.
 const CLIP_FLOOR: f64 = END_TIME / 2.0;
-/// Formal order of the Dormand--Prince primary result, as declared by the tableau.
-const ORDER: usize = 5;
 
 /// The per-scalar inputs of one march.
 #[derive(Clone, Copy)]
@@ -266,7 +264,7 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
         let (primary, error, end) = trial(time, step_value, state, &mut workspace);
         let step = StepSize::new(Time::from_base(step_value)).expect("invariant: positive step");
         let report = controller
-            .assess::<ORDER>(step, observation(error[0], primary[0]))
+            .assess_embedded(DormandPrince, step, observation(error[0], primary[0]))
             .expect("invariant: finite observation");
         // A controller that halves the normalized error (the quotient by twice
         // the tolerance) fails here, not at the deviation bound.

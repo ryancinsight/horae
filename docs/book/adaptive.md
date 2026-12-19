@@ -49,6 +49,7 @@ This mixed scale combines:
 **safety_factor**:
 A multiplicative guard (∈ (0, 1]), typically 0.9. The suggested scale is:
 ```text
+// ORDER describes the estimate: O(h^(ORDER+1)), not the accepted state.
 suggested_scale = safety * normalized_error^(-1/(ORDER+1))
 ```
 
@@ -121,8 +122,9 @@ underflow return `AdaptiveError::SuggestedStep`. Propagate errors immediately.
 A smaller step does not guarantee acceptance or a representable clock
 advance. Callers should bound attempts and verify that time advances.
 
-This RK4 example uses the exact solution of the decay equation to measure
-the local error. The attempt limit is a caller policy.
+This Dormand–Prince 5(4) example uses the embedded defect to estimate
+the local error. The accepted solution has order 5; the estimate scales as
+`O(h^5)`, so the controller uses exponent `1/5`. The attempt limit is a caller policy.
 
 ```rust
 # extern crate aequitas;
@@ -132,7 +134,7 @@ the local error. The attempt limit is a caller policy.
 #     adaptive::{
 #         AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepDecision, StepScaleLimits,
 #     },
-#     integration::{step_into, tableau::Rk4, StepWorkspace},
+#     integration::{step_embedded_into, tableau::DormandPrince, EmbeddedOutputs, StepWorkspace},
 #     system::ExplicitSystem,
 #     time::{Instant, StepSize},
 # };
@@ -175,7 +177,8 @@ the local error. The attempt limit is a caller policy.
 # let mut step_size = StepSize::new(Time::from_base(1.0))?;
 # let mut state = [1.0];
 # let mut trial_state = [0.0];
-# let mut workspace = StepWorkspace::<f64, 4>::new(1)?;
+# let mut defect = [0.0];
+# let mut workspace = StepWorkspace::<f64, 7>::new(1)?;
 # let system = Decay;
 
 let mut remaining = 64_u32;
@@ -185,22 +188,22 @@ loop {
         return Err("step cannot advance the clock".into());
     }
     // Attempt a trial step
-    let report = step_into(
+    let report = step_embedded_into(
         &system,
-        Rk4,
+        DormandPrince,
         current_time,
         step_size,
         &state,
-        &mut trial_state,
+        EmbeddedOutputs::new(&mut trial_state, &mut defect),
         &mut workspace,
     )?;
 
-    let exact = state[0] * (-*step_size.as_time().as_base()).exp();
-    let estimated_error = (exact - trial_state[0]).abs();
+    let estimated_error = defect[0].abs();
 
     // Assess
     let reference_scale = state[0].abs().max(1.0e-12);
-    let assessment = controller.assess::<4>(
+    let assessment = controller.assess_embedded(
+        DormandPrince,
         step_size,
         AdaptiveObservation {
             absolute_error: estimated_error,
@@ -223,6 +226,8 @@ loop {
         _ => return Err(UnsupportedDecision.into()),
     }
 }
+# assert!(current_time > Instant::new(Time::from_base(0.0))?);
+# assert!(*step_size.as_time().as_base() > 0.0);
 # Ok(())
 # }
 ```

@@ -1,31 +1,20 @@
 use aequitas::systems::si::quantities::Dimensionless;
 use eunomia::{FloatElement, NumericElement};
 
-use crate::time::StepSize;
+use crate::{integration::tableau::EmbeddedExplicitTableau, time::StepSize};
 
 use super::{
     AdaptiveError, AdaptiveObservation, AdaptiveParameter, AdaptiveReport, AdaptiveTolerances,
     StepDecision, StepScaleLimits,
 };
 
-/// Monomorphization-time constants derived from the formal method order.
-///
-/// `ORDER` is a const-generic parameter of [`AdaptiveController::assess`];
-/// these associated constants are evaluated once per monomorphization, so the
-/// order-range guard and the exponent denominator cost nothing per call.
-struct OrderParameters<const ORDER: usize>;
-
-impl<const ORDER: usize> OrderParameters<ORDER> {
-    /// Whether `ORDER` lies in the supported range `1..u32::MAX`.
-    const IS_SUPPORTED: bool = ORDER > 0 && ORDER < u32::MAX as usize;
-    /// The exponent reciprocal `1 / (ORDER + 1)` for a supported order.
-    /// Keep the addition inside this const guard: unsupported orders must
-    /// instantiate successfully so `assess` can return `InvalidOrder`.
-    const EXPONENT_RECIPROCAL: Option<f64> = if Self::IS_SUPPORTED {
-        Some(1.0 / exact_float_from_bits(ORDER + 1))
+/// The order guard precedes the addition so unsupported orders cannot overflow.
+const fn exponent_reciprocal(order: usize) -> Option<f64> {
+    if order > 0 && order < u32::MAX as usize {
+        Some(1.0 / exact_float_from_bits(order + 1))
     } else {
         None
-    };
+    }
 }
 
 /// Convert a non-negative integer below `2^53` to a float exactly.
@@ -189,7 +178,11 @@ where
         })
     }
 
-    /// Assess a trial step for a method of const-generic formal `ORDER`.
+    /// Assess a trial step with an error estimate of order `ORDER`.
+    ///
+    /// Use `ORDER = q` when the supplied local error scales as `O(h^(q+1))`.
+    /// This is not necessarily the order of the accepted state. For embedded
+    /// estimates prefer [`Self::assess_embedded`] to select the lower order.
     ///
     /// The suggested factor is `safety / normalized_error^(1/(ORDER + 1))`,
     /// clamped to the configured scale interval. A zero error selects the
@@ -235,6 +228,34 @@ where
         step: StepSize<T>,
         observation: AdaptiveObservation<T>,
     ) -> Result<AdaptiveReport<T>, AdaptiveError> {
+        self.assess_with_exponent(step, observation, exponent_reciprocal(ORDER))
+    }
+
+    /// Assess the error from an embedded Runge–Kutta pair using its lower order.
+    ///
+    /// The caller supplies a norm of the signed defect from
+    /// [`crate::integration::step_embedded_into`] and a reference-state scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::assess`].
+    #[inline]
+    pub fn assess_embedded<const STAGES: usize, M: EmbeddedExplicitTableau<STAGES>>(
+        &self,
+        _method: M,
+        step: StepSize<T>,
+        observation: AdaptiveObservation<T>,
+    ) -> Result<AdaptiveReport<T>, AdaptiveError> {
+        self.assess_with_exponent(step, observation, exponent_reciprocal(M::EMBEDDED_ORDER))
+    }
+
+    #[inline]
+    fn assess_with_exponent(
+        &self,
+        step: StepSize<T>,
+        observation: AdaptiveObservation<T>,
+        exponent_reciprocal: Option<f64>,
+    ) -> Result<AdaptiveReport<T>, AdaptiveError> {
         let AdaptiveObservation {
             absolute_error,
             reference_scale,
@@ -242,7 +263,7 @@ where
         if !absolute_error.is_finite() || !reference_scale.is_finite() {
             return Err(AdaptiveError::NonFiniteObservation);
         }
-        let Some(exponent_reciprocal) = OrderParameters::<ORDER>::EXPONENT_RECIPROCAL else {
+        let Some(exponent_reciprocal) = exponent_reciprocal else {
             return Err(AdaptiveError::InvalidOrder);
         };
 

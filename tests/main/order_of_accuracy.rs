@@ -1,9 +1,7 @@
 //! Observed order of accuracy for each sealed tableau (H-ORDER-001).
 //!
-//! `AdaptiveController::assess::<ORDER>` consumes the `ORDER` constant each
-//! tableau declares, and nothing measured it: a wrong constant would silently
-//! mis-scale every step proposal. These clauses recover the order from a
-//! timestep-refinement study and compare it to the declaration.
+//! This checks the primary method order independently of the exponent used
+//! by the adaptive controller to scale an embedded error estimate.
 //!
 //! The oracle is derived, not tuned. With the global error obeying
 //! `e(h) = C·h^p + D·h^(p+1) + …`, the two-level estimate
