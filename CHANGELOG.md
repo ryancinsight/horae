@@ -2,7 +2,14 @@
 
 All notable changes to Horae are documented in this file.
 
-## Unreleased
+## [0.9.0] - Unreleased
+
+### Breaking
+
+- [major] Select Aequitas 0.12 for public time and dimensionless quantities,
+  with Eunomia 0.13.6 for scalar traits. Consumers must select the matching
+  nominal quantity identity; no numeric conversion bridge is introduced.
+  The civil-time test-only dependency follows the same Aequitas line.
 
 ### Fixed
 

@@ -111,6 +111,26 @@ jobs:
         run: cargo doc --workspace --locked --no-deps --all-features
       - name: Example
         run: cargo run --locked --example ordered_decay
+      - name: Fresh typed provider consumer
+        run: |
+          consumer="$(mktemp -d)"
+          mkdir -p "$consumer/src"
+          cp examples/provider_boundary.rs "$consumer/src/main.rs"
+          cat > "$consumer/Cargo.toml" <<EOF
+          [package]
+          name = "horae-provider-consumer"
+          version = "0.0.0"
+          edition = "2024"
+          [dependencies]
+          horae = { package = "horae-time", path = "$PWD", default-features = false }
+          aequitas = { version = "=0.12.0", default-features = false }
+          eunomia = { version = "=0.13.6", default-features = false }
+          EOF
+          cargo generate-lockfile --manifest-path "$consumer/Cargo.toml"
+          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -d
+          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -i aequitas@0.12.0
+          cargo run --locked --manifest-path "$consumer/Cargo.toml"
+          cargo run --locked --example provider_boundary
 
   # The declared floor, actually built. `rust-toolchain.toml` pins 1.97.0, and
   # a committed pin outranks whatever a setup action selects — so the floor is
