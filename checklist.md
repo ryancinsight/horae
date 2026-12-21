@@ -7,6 +7,7 @@
 
 Basis `935bea71a799`, representative manifest `horae-time 0.4.0`. Target 1.0.0. Remaining entries: [provider consumer](backlog.md#horae-stable-provider-consumer), [step atomicity](backlog.md#horae-stable-step-atomicity), [critical features](backlog.md#horae-stable-critical-features), [freeze](backlog.md#horae-stable-freeze).
 
+- [x] [patch] Qualify [tiny explicit prefactors](backlog.md#horae-tiny-explicit-prefactors) for binary32/binary64 stages and output against analytic increments, including embedded primary and defect outputs. Evidence: `tests/main/fixed_step.rs`.
 - [x] [patch] Replay H-ORDER-002 on a non-autonomous problem with an analytical solution. Check the order under timestep refinement and the actual stage times. Evidence: `tests/main/fixed_step.rs` (`y' = t + y`, `y(0) = 1`, exact endpoint `2e - 2`).
 - [x] [patch] Re-run H-ADAPT-ORDER-RANGE-001 with supported orders, adjacent invalid orders and the maximum usize input. Compare computed error classes and the valid-order coefficients. Evidence: `tests/main/adaptive_order_contract.rs`.
 - [ ] [major] Qualify the released provider-range contract and M-stability examples using a real consuming integrator. Record exactly which MSRV, feature and SemVer checks ran.
