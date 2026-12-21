@@ -11,6 +11,12 @@ All notable changes to Horae are documented in this file.
   nominal quantity identity; no numeric conversion bridge is introduced.
   The civil-time test-only dependency follows the same Aequitas line.
 
+### Fixed
+
+- Preserve representable stage and output increments for binary32 and
+  binary64 explicit Runge–Kutta steps whose weighted durations underflow.
+  Stage clocks and reduced-precision formats are unchanged.
+
 ## [0.8.0] - 2026-12-17
 
 ### Breaking
