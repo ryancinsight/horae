@@ -19,9 +19,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aequitas"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6e3faed630fb2e7b938e5aea5164ac71cfb2a562ee6935e810d930ac2e18c7a"
+checksum = "fe41f8003444281beb1724a105e7e98b991978a581474588614d9fb23fa4fff8"
 dependencies = [
  "eunomia",
  "typenum",
@@ -165,9 +165,9 @@ dependencies = [
 
 [[package]]
 name = "eunomia"
-version = "0.13.0"
+version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "602c8f4215e0869681cee0ad6107f84df243e21999764ea95fec66d7dfa5e32a"
+checksum = "12f4f8f581d6b2b831ab7b3df301391efeab795c5436c176f13851893a1eb785"
 dependencies = [
  "bytemuck",
  "libm",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "horae-time"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "aequitas",
  "eunomia",
