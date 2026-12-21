@@ -2,6 +2,14 @@
 
 All notable changes to Horae are documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- Preserve representable stage and output increments for binary32 and
+  binary64 explicit Runge–Kutta steps whose weighted durations underflow.
+  Stage clocks and reduced-precision formats are unchanged.
+
 ## [0.8.0] - 2026-12-17
 
 ### Breaking

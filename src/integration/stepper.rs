@@ -64,10 +64,12 @@ where
     workspace.prepare::<Method>();
     evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
     output.copy_from_slice(state);
+    let step_value = *step.as_time().as_base();
     combine::<T, 1, STAGES>(
         &mut [output],
         dimension,
-        [*step.as_time().as_base()],
+        [step_value],
+        [tiny_step_shift(step_value)],
         &workspace.derivatives,
         &[&workspace.coefficients.b],
     );
@@ -125,13 +127,14 @@ where
             &mut [output],
             dimension,
             [step_value],
+            [0],
             &workspace.derivatives,
             &[&workspace.coefficients.b],
         );
         narrow_defect::<T, Method, STAGES>(error_estimate, step_value, &workspace.derivatives);
     } else {
         workspace.prepare_error_weights::<Method>();
-        let shift = defect_scale(step_value);
+        let shift = tiny_step_shift(step_value);
         let defect_step = if shift == 0 {
             step_value
         } else {
@@ -142,6 +145,7 @@ where
             &mut [output, error_estimate],
             dimension,
             [step_value, defect_step],
+            [shift, 0],
             &workspace.derivatives,
             &[&workspace.coefficients.b, &workspace.error_weights],
         );
@@ -155,12 +159,12 @@ where
     Ok(StepReport::new(start, end, step, STAGES))
 }
 
-/// Keep native error prefactors normal for very small native steps. The sole
-/// sealed embedded tableau has every nonzero `|b - b_hat| > 2^-10`. At these
-/// cutoffs even the smallest subnormal step can be shifted to keep its
-/// prefactors normal; the shifted step remains < 1, and the sum of absolute
-/// defect weights is < 1, so finite slopes cannot overflow the defect lane.
-fn defect_scale<T: FloatElement>(step: T) -> i32 {
+/// Keep binary32 and binary64 prefactors normal for tiny steps. Each
+/// nonzero coefficient in the sealed tableaus (including defect weights) has
+/// magnitude above 2^-10. These shifts keep even the smallest step's nonzero
+/// prefactors normal. The shifted defect step and sum of absolute defect
+/// weights are both less than one, so that lane cannot overflow for finite slopes.
+fn tiny_step_shift<T: FloatElement>(step: T) -> i32 {
     const TINY_BINARY32_STEP: f64 = f64::from_bits((1023 - 112) << 52);
     const TINY_BINARY64_STEP: f64 = f64::from_bits((1023 - 1008) << 52);
     if T::BYTE_WIDTH == 4 {
@@ -169,7 +173,7 @@ fn defect_scale<T: FloatElement>(step: T) -> i32 {
         } else {
             0
         }
-    } else if step < T::from_f64(TINY_BINARY64_STEP) {
+    } else if T::BYTE_WIDTH == 8 && step < T::from_f64(TINY_BINARY64_STEP) {
         64
     } else {
         0
@@ -216,16 +220,20 @@ where
     let step_value = *step.as_time().as_base();
     let start_value = *start.as_time().as_base();
     let coefficients = &workspace.coefficients;
+    let shift = tiny_step_shift(step_value);
 
     for stage in 0..STAGES {
         workspace.stage_state.copy_from_slice(state);
 
         for previous_stage in 0..stage {
-            let factor = step_value * coefficients.a[stage][previous_stage];
             let derivative = stage_derivative(&workspace.derivatives, previous_stage, dimension);
-            for (trial, slope) in workspace.stage_state.iter_mut().zip(derivative) {
-                *trial = factor.scalar_fmadd(*slope, *trial);
-            }
+            accumulate(
+                &mut workspace.stage_state,
+                derivative,
+                step_value,
+                coefficients.a[stage][previous_stage],
+                shift,
+            );
         }
 
         let stage_value = step_value.scalar_fmadd(coefficients.c[stage], start_value);
@@ -264,6 +272,7 @@ fn combine<T, const N: usize, const STAGES: usize>(
     outputs: &mut [&mut [T]; N],
     dimension: usize,
     step_values: [T; N],
+    shifts: [i32; N],
     derivatives: &[T],
     weights: &[&[T; STAGES]; N],
 ) where
@@ -271,13 +280,31 @@ fn combine<T, const N: usize, const STAGES: usize>(
 {
     for stage in 0..STAGES {
         let derivative = stage_derivative(derivatives, stage, dimension);
-        for ((output, stage_weights), step_value) in
-            outputs.iter_mut().zip(weights).zip(step_values)
-        {
-            let factor = step_value * stage_weights[stage];
-            for (result, slope) in output.iter_mut().zip(derivative) {
-                *result = factor.scalar_fmadd(*slope, *result);
-            }
+        for (lane, (output, stage_weights)) in outputs.iter_mut().zip(weights).enumerate() {
+            accumulate(
+                output,
+                derivative,
+                step_values[lane],
+                stage_weights[stage],
+                shifts[lane],
+            );
+        }
+    }
+}
+
+#[inline]
+fn accumulate<T: FloatElement>(output: &mut [T], slopes: &[T], step: T, weight: T, shift: i32) {
+    if shift == 0 {
+        let factor = step * weight;
+        for (result, slope) in output.iter_mut().zip(slopes) {
+            *result = factor.scalar_fmadd(*slope, *result);
+        }
+    } else {
+        // Move the scale between factors before the FMA; scaling the state
+        // could overflow, and multiplying the unscaled slope by the weight could too.
+        let factor = step.scale_binary(shift) * weight;
+        for (result, slope) in output.iter_mut().zip(slopes) {
+            *result = factor.scalar_fmadd(slope.scale_binary(-shift), *result);
         }
     }
 }

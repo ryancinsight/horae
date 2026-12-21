@@ -2,6 +2,12 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
+<a id="horae-tiny-explicit-prefactors"></a>
+## HORAE-TINY-EXPLICIT-PREFACTORS — Preserve tiny-step stage and output increments [patch]
+- Baseline `6155656e`: explicit midpoint loses the intermediate state and RK4 loses the final increment when a weighted duration underflows before the stage slope is applied.
+- Oracle: constant-rate analytic increments and the midpoint callback state, including a rounded stage clock distinct from the state calculation. See [checklist](checklist.md#stable-release-checklist).
+- Scope: binary32/binary64 explicit tableaus; reduced-precision behavior and implicit methods are separate.
+
 <a id="horae-stable-provider-consumer"></a>
 ## HORAE-STABLE-PROVIDER-CONSUMER — Qualify the released provider range with a consuming integrator [major] — todo
 - priority: verification; milestone: M-stability; needs: none; scope: `gap_audit.md`, `examples/provider_boundary.rs`, `tests/main/provider_boundary.rs`; basis: `6dbe9a1cdb73`.
