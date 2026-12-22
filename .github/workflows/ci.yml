@@ -123,12 +123,12 @@ jobs:
           edition = "2024"
           [dependencies]
           horae = { package = "horae-time", path = "$PWD", default-features = false }
-          aequitas = { version = "=0.12.0", default-features = false }
+          aequitas = { version = "=0.14.0", default-features = false }
           eunomia = { version = "=0.13.6", default-features = false }
           EOF
           cargo generate-lockfile --manifest-path "$consumer/Cargo.toml"
           cargo tree --locked --manifest-path "$consumer/Cargo.toml" -d
-          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -i aequitas@0.12.0
+          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -i aequitas@0.14.0
           cargo run --locked --manifest-path "$consumer/Cargo.toml"
           cargo run --locked --example provider_boundary
 
