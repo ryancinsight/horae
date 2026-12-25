@@ -82,22 +82,31 @@ let clipped = schedule.clip_step(current, proposed)?;
 
 The clipped result contains:
 
-- **step**: the actual step taken (shortened if it hits an event)
+- **step**: the proposed step, or the difference to an earlier event
 - **event**: the authoritative `Some(instant)` when an event is reached
 - **was_shortened**: a flag indicating whether the step was clipped
 
 ### Semantics
 
-- **No clip without crossing**: If no event lies *strictly* between `current`
-  and `current + proposed`, the step is returned unchanged with `event = None`.
-- **Exact endpoint hit**: If an event lies *exactly* at `current + proposed`,
-  no shortening occurs (the step already reaches it exactly).
+Here `current + proposed` is the endpoint the clock can represent: the sum
+rounded to the scalar.
+
+- **No clip without crossing**: If the next event lies after
+  `current + proposed`, the step is returned unchanged with `event = None`.
+- **Endpoint hit**: If an event equals `current + proposed`, the event is
+  reported and the step is returned unchanged, also when the sum only rounds
+  onto the event. From `2^53`, where binary64 instants are two apart, a proposed
+  step of 1.5 reaches an event at `2^53 + 2` and stays 1.5: the state is
+  integrated over the duration that was proposed.
+- **Earlier event**: If an event lies between `current` and
+  `current + proposed`, the step becomes the rounded difference to it.
 - **Duplicate skip**: Events equal to `current` are skipped and never returned
   by `clip_step`. This prevents a step of zero length after crossing an event.
 
-`EventClip::event()` is the authoritative scheduled endpoint. `EventClip::step()`
-stores the scalar difference from the current instant; floating-point consumers
-must not assume that adding the difference back is a general bit-exact identity.
+`EventClip::event()` is the authoritative scheduled endpoint. A shortened
+`EventClip::step()` stores the scalar difference from the current instant;
+floating-point consumers must not assume that adding the difference back is a
+general bit-exact identity.
 For positive, same-sign endpoints within a factor of two, Sterbenz's lemma
 provides the exact-subtraction precondition; use the returned event value when
 endpoint identity matters.
@@ -222,7 +231,7 @@ if let Some(event) = clipped.event() {
 ```
 
 This enables precise trigger-based logic without root-finding or dense output.
-The event value must be used for boundary identity. Reconstructing an endpoint
-from `current + step` is exact for finite same-sign endpoints within a factor
+The event value must be used for boundary identity. After a shortened step,
+reconstructing an endpoint from `current + step` is exact for finite same-sign endpoints within a factor
 of two in magnitude (Sterbenz's condition); outside that condition it is only
 a rounded arithmetic reconstruction.

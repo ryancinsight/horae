@@ -42,6 +42,11 @@ impl<'output, T> EmbeddedOutputs<'output, T> {
 /// instant overflows to a non-finite value or the end instant does not advance,
 /// or [`StepError::System`] when the system rejects a stage evaluation. An
 /// invalid end instant is rejected before stage evaluation or output writes.
+///
+/// A stage state or output component that leaves the scalar's range, in its
+/// value or in a partial sum over the stages, is not an error here: it reaches
+/// the system and `output` as a non-finite value. The range of the weighted
+/// duration `step * weight` alone never causes that.
 pub fn step_into<T, System, Method, const STAGES: usize>(
     system: &System,
     _method: Method,
@@ -62,14 +67,15 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    output.copy_from_slice(state);
     let step_value = *step.as_time().as_base();
+    let shift = prefactor_shift(step_value);
+    evaluate_stages::<T, System, STAGES>(system, start, step_value, shift, state, workspace)?;
+    output.copy_from_slice(state);
     combine::<T, 1, STAGES>(
         &mut [output],
         dimension,
         [step_value],
-        [tiny_step_shift(step_value)],
+        [shift],
         &workspace.derivatives,
         &[&workspace.coefficients.b],
     );
@@ -93,7 +99,8 @@ where
 /// [`StepError::Time`] when a stage or end instant overflows to a non-finite
 /// value or the end instant does not advance, or [`StepError::System`] when the
 /// system rejects a stage evaluation. An invalid end instant is rejected
-/// before stage evaluation or writes to either output.
+/// before stage evaluation or writes to either output. Components outside the
+/// scalar's range are non-finite values, as for [`step_into`].
 pub fn step_embedded_into<T, System, Method, const STAGES: usize>(
     system: &System,
     _method: Method,
@@ -119,9 +126,10 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    evaluate_stages::<T, System, STAGES>(system, start, step, state, workspace)?;
-    output.copy_from_slice(state);
     let step_value = *step.as_time().as_base();
+    let shift = prefactor_shift(step_value);
+    evaluate_stages::<T, System, STAGES>(system, start, step_value, shift, state, workspace)?;
+    output.copy_from_slice(state);
     if T::BYTE_WIDTH < 4 {
         combine::<T, 1, STAGES>(
             &mut [output],
@@ -134,11 +142,12 @@ where
         narrow_defect::<T, Method, STAGES>(error_estimate, step_value, &workspace.derivatives);
     } else {
         workspace.prepare_error_weights::<Method>();
-        let shift = tiny_step_shift(step_value);
-        let defect_step = if shift == 0 {
+        // The defect weights are below one, so only a tiny step needs scaling.
+        let defect_shift = shift.max(0);
+        let defect_step = if defect_shift == 0 {
             step_value
         } else {
-            step_value.scale_binary(shift)
+            step_value.scale_binary(defect_shift)
         };
         error_estimate.fill(<T as NumericElement>::ZERO);
         combine::<T, 2, STAGES>(
@@ -149,9 +158,9 @@ where
             &workspace.derivatives,
             &[&workspace.coefficients.b, &workspace.error_weights],
         );
-        if shift != 0 {
+        if defect_shift != 0 {
             for estimate in error_estimate {
-                *estimate = estimate.scale_binary(-shift);
+                *estimate = estimate.scale_binary(-defect_shift);
             }
         }
     }
@@ -159,15 +168,25 @@ where
     Ok(StepReport::new(start, end, step, STAGES))
 }
 
-/// Keep binary32 and binary64 prefactors normal for tiny steps. Each
-/// nonzero coefficient in the sealed tableaus (including defect weights) has
-/// magnitude above 2^-10. These shifts keep even the smallest step's nonzero
-/// prefactors normal. The shifted defect step and sum of absolute defect
-/// weights are both less than one, so that lane cannot overflow for finite slopes.
-fn tiny_step_shift<T: FloatElement>(step: T) -> i32 {
+/// Power of two to move from the slopes to the step before weighting it, so
+/// that `step * weight` keeps its precision. Zero for every ordinary step.
+///
+/// Each nonzero coefficient in the sealed tableaus (including defect weights)
+/// has a magnitude between `2^-10` and `2^4`:
+///
+/// - A tiny binary32 or binary64 step gets a positive shift that keeps even
+///   the smallest step's nonzero prefactors normal. The shifted defect step
+///   and the sum of absolute defect weights are both less than one, so that
+///   lane cannot overflow for finite slopes.
+/// - A step within `2^4` of the format's overflow gets [`LARGE_STEP_SHIFT`],
+///   under which no prefactor overflows.
+fn prefactor_shift<T: FloatElement>(step: T) -> i32 {
     const TINY_BINARY32_STEP: f64 = f64::from_bits((1023 - 112) << 52);
     const TINY_BINARY64_STEP: f64 = f64::from_bits((1023 - 1008) << 52);
-    if T::BYTE_WIDTH == 4 {
+    const WEIGHT_BOUND: f64 = 16.0;
+    if !(step * T::from_f64(WEIGHT_BOUND)).is_finite() {
+        LARGE_STEP_SHIFT
+    } else if T::BYTE_WIDTH == 4 {
         if step < T::from_f64(TINY_BINARY32_STEP) {
             36
         } else {
@@ -179,6 +198,10 @@ fn tiny_step_shift<T: FloatElement>(step: T) -> i32 {
         0
     }
 }
+
+/// Exponent of the bound `2^4` on every tableau weight, moved from a large
+/// step to its slopes.
+const LARGE_STEP_SHIFT: i32 = -4;
 
 /// Use the tableau's binary64 precision for narrow formats. In particular,
 /// neither the coefficient nor the partially weighted stage needs to fit in
@@ -207,7 +230,8 @@ where
 fn evaluate_stages<T, System, const STAGES: usize>(
     system: &System,
     start: Instant<T>,
-    step: StepSize<T>,
+    step_value: T,
+    shift: i32,
     state: &[T],
     workspace: &mut StepWorkspace<T, STAGES>,
 ) -> Result<(), StepError<System::Error>>
@@ -217,10 +241,8 @@ where
 {
     let dimension = state.len();
 
-    let step_value = *step.as_time().as_base();
     let start_value = *start.as_time().as_base();
     let coefficients = &workspace.coefficients;
-    let shift = tiny_step_shift(step_value);
 
     for stage in 0..STAGES {
         workspace.stage_state.copy_from_slice(state);
@@ -292,6 +314,11 @@ fn combine<T, const N: usize, const STAGES: usize>(
     }
 }
 
+/// Add `step * weight * slope` to each component with one rounding of the sum.
+///
+/// `shift` is the step's [`prefactor_shift`]. Moving it between the factors
+/// changes both by exact powers of two, so the product is the same real
+/// number; only the prefactor is formed inside the normal range.
 #[inline]
 fn accumulate<T: FloatElement>(output: &mut [T], slopes: &[T], step: T, weight: T, shift: i32) {
     if shift == 0 {
@@ -300,11 +327,19 @@ fn accumulate<T: FloatElement>(output: &mut [T], slopes: &[T], step: T, weight: 
             *result = factor.scalar_fmadd(*slope, *result);
         }
     } else {
+        let direct = step * weight;
+        let (factor, slope_shift) = if shift < 0 && direct.is_finite() {
+            // Most weights of a large step leave the ordinary product in range.
+            (direct, 0)
+        } else {
+            (step.scale_binary(shift) * weight, -shift)
+        };
         // Move the scale between factors before the FMA; scaling the state
-        // could overflow, and multiplying the unscaled slope by the weight could too.
-        let factor = step.scale_binary(shift) * weight;
+        // could overflow, and multiplying the unscaled slope by the weight could
+        // too. A slope that overflows here belongs to a product far outside the
+        // format, which no finite state can cancel.
         for (result, slope) in output.iter_mut().zip(slopes) {
-            *result = factor.scalar_fmadd(slope.scale_binary(-shift), *result);
+            *result = factor.scalar_fmadd(slope.scale_binary(slope_shift), *result);
         }
     }
 }

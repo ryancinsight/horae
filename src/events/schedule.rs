@@ -60,11 +60,23 @@ where
 
     /// Clip `proposed` so it reaches the next crossed event without overstepping.
     ///
-    /// An event already equal to the proposed endpoint is reported but does
-    /// not count as shortening. If the next event lies after the proposed
-    /// endpoint, the original step is returned unchanged and no event is
-    /// reported. When a consumer needs the scheduled endpoint itself, it must
-    /// consume [`EventClip::event`](super::EventClip::event); the step is a
+    /// The proposed endpoint is `start.advance(proposed)`, rounded to the
+    /// scalar. The result depends on where the next event lies:
+    ///
+    /// - After the endpoint: `proposed` is returned unchanged and no event is
+    ///   reported.
+    /// - Equal to the endpoint: the event is reported and `proposed` is
+    ///   returned unchanged, also when the endpoint only rounds onto the
+    ///   event. The step already ends at the represented event, so it is not
+    ///   shortened, and replacing it by the difference of the two instants
+    ///   would change the duration that is integrated.
+    /// - Before the endpoint: the event is reported with the rounded
+    ///   difference from `start`, which never exceeds `proposed`, and
+    ///   [`EventClip::was_shortened`](super::EventClip::was_shortened) is
+    ///   true.
+    ///
+    /// When a consumer needs the scheduled endpoint itself, it must consume
+    /// [`EventClip::event`](super::EventClip::event); a shortened step is a
     /// scalar difference and is not a general bit-exact reconstruction proof.
     /// For finite same-sign endpoints whose magnitudes differ by at most a
     /// factor of two, Sterbenz's theorem makes that subtraction exact and
@@ -90,8 +102,10 @@ where
         if event > end {
             return Ok(EventClip::new(proposed, None, false));
         }
-        let shortened = event < end;
+        if event == end {
+            return Ok(EventClip::new(proposed, Some(event), false));
+        }
         let step = event.duration_since(start)?;
-        Ok(EventClip::new(step, Some(event), shortened))
+        Ok(EventClip::new(step, Some(event), true))
     }
 }
