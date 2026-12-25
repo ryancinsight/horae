@@ -378,7 +378,9 @@ fn sum_block<T, Row, const TERMS: usize, const WIDTH: usize>(
     while term < TERMS {
         let factor = factors[term];
         let slopes = &terms[term][start..end];
-        let zero = weights[term] == 0.0;
+        // Where the fused operation is one instruction, this would only add one.
+        let zero =
+            weights[term] == 0.0 && !cfg!(any(target_feature = "fma", target_arch = "aarch64"));
         let mut lane = 0;
         while lane < WIDTH {
             let (slope, sum) = (slopes[lane], sums[lane]);

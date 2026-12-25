@@ -1,5 +1,5 @@
-//! Cost of one Dormand--Prince step of `y' = A y` with a trivial right-hand
-//! side, against hand-written loops with the same fused arithmetic.
+//! Cost of one Dormand--Prince and one RK4 step of `y' = A y` with a trivial
+//! right-hand side, against hand-written loops with the same fused arithmetic.
 //!
 //! `cargo bench --bench embedded_step` prints the fastest of many short runs
 //! in nanoseconds per step. The loops take every slice length at run time; the
@@ -13,8 +13,8 @@ use std::time::Instant as Clock;
 use aequitas::systems::si::quantities::Time;
 use horae::{
     integration::{
-        EmbeddedOutputs, StepWorkspace, step_embedded_into,
-        tableau::{DormandPrince, EmbeddedExplicitTableau, ExplicitTableau},
+        EmbeddedOutputs, StepWorkspace, step_embedded_into, step_into,
+        tableau::{DormandPrince, EmbeddedExplicitTableau, ExplicitTableau, Rk4},
     },
     system::ExplicitSystem,
     time::{Instant, StepSize},
@@ -76,6 +76,39 @@ fn horae_march(h: f64, steps: usize, state: &mut [f64], error: &mut [f64]) {
         state.copy_from_slice(&next);
         black_box(&*error);
         time = report.end();
+    }
+}
+
+fn horae_rk4_march(h: f64, steps: usize, state: &mut [f64], _error: &mut [f64]) {
+    let mut workspace = StepWorkspace::<f64, 4>::new(state.len()).expect("nonempty state");
+    let mut next = vec![0.0; state.len()];
+    let mut time = Instant::new(Time::from_base(0.0)).expect("finite start");
+    let step = StepSize::new(Time::from_base(h)).expect("positive step");
+    for _ in 0..steps {
+        let report = step_into(&Rotation, Rk4, time, step, state, &mut next, &mut workspace)
+            .expect("infallible system");
+        state.copy_from_slice(&next);
+        time = report.end();
+    }
+}
+
+fn slice_rk4_march(h: f64, steps: usize, state: &mut [f64], _error: &mut [f64]) {
+    let mut slopes = vec![vec![0.0; state.len()]; 4];
+    let mut stage_state = vec![0.0; state.len()];
+    let mut time = 0.0;
+    for _ in 0..steps {
+        for stage in 0..4 {
+            stage_state.copy_from_slice(state);
+            for (weight, slope) in Rk4::A[stage].iter().zip(&slopes[..stage]) {
+                axpy(&mut stage_state, h * weight, slope);
+            }
+            black_box(Rk4::C[stage].mul_add(h, time));
+            Rotation::slopes(&stage_state, &mut slopes[stage]);
+        }
+        for (b, slope) in Rk4::B.iter().zip(&slopes) {
+            axpy(state, h * b, slope);
+        }
+        time += h;
     }
 }
 
@@ -164,6 +197,7 @@ fn main() {
         (3, 4000),
         (8, 4000),
         (64, 2000),
+        (512, 1000),
         (4096, 500),
     ] {
         let (horae, state) = fastest(horae_march, dimension, runs);
@@ -176,5 +210,9 @@ fn main() {
             print!(", [f64; 2] loop {pair:.1} ns");
         }
         println!();
+        let (horae, state) = fastest(horae_rk4_march, dimension, runs);
+        let (slice, expected) = fastest(slice_rk4_march, dimension, runs);
+        assert_eq!(state, expected, "both march the same arithmetic");
+        println!("            RK4: horae {horae:>9.1} ns, slice loop {slice:>9.1} ns");
     }
 }

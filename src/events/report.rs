@@ -23,7 +23,7 @@ where
         }
     }
 
-    /// Step ending no later than the next event on the scalar's clock.
+    /// The proposed step, or the rounded duration to an earlier event.
     ///
     /// Unless [`Self::was_shortened`], this is the proposed step bit for bit,
     /// and `start.advance(self.step())` is the event when one is reported. A
