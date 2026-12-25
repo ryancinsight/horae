@@ -16,6 +16,11 @@ All notable changes to Horae are documented in this file.
 - Preserve representable stage and output increments for binary32 and
   binary64 explicit Runge–Kutta steps whose weighted durations underflow.
   Stage clocks and reduced-precision formats are unchanged.
+- Preserve representable stage states of explicit Runge–Kutta steps so long
+  that a tableau weight carries `step * weight` out of the scalar's range.
+  Dormand–Prince stage five turned such a step into NaN. Every step whose
+  weighted durations are finite keeps its result bit for bit
+  ([#185](https://github.com/ryancinsight/horae/issues/185)).
 
 ## [0.8.0] - 2026-12-17
 

@@ -107,5 +107,6 @@ fn assert_embedded_does_not_allocate<T: FloatElement>(h: T) {
 fn embedded_normal_scaled_and_narrow_steps_do_not_allocate() {
     assert_embedded_does_not_allocate(0.01_f64);
     assert_embedded_does_not_allocate(f64::from_bits(258));
+    assert_embedded_does_not_allocate(2.0_f64.powi(1020));
     assert_embedded_does_not_allocate(eunomia::F16::from_f64(0.01));
 }
