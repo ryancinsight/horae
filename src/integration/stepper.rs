@@ -8,6 +8,10 @@ use crate::{
 
 use super::{
     SliceRole, StepError, StepReport, StepWorkspace,
+    combination::{
+        DefectRow, LastPrimaryWeight, Prefactor, PrimaryRow, StageRow, dimension_or,
+        with_fixed_dimension,
+    },
     error::ensure_dimension,
     tableau::{EmbeddedExplicitTableau, ExplicitTableau},
 };
@@ -38,9 +42,9 @@ impl<'output, T> EmbeddedOutputs<'output, T> {
 /// # Errors
 ///
 /// Returns [`StepError::DimensionMismatch`] before evaluation when caller
-/// slices and workspace disagree, [`StepError::Time`] when a stage or end
-/// instant overflows to a non-finite value or the end instant does not advance,
-/// or [`StepError::System`] when the system rejects a stage evaluation. An
+/// slices and workspace disagree, [`StepError::Time`] when the end instant
+/// overflows to a non-finite value or does not advance, or
+/// [`StepError::System`] when the system rejects a stage evaluation. An
 /// invalid end instant is rejected before stage evaluation or output writes.
 ///
 /// A stage state or output component that leaves the scalar's range, in its
@@ -67,18 +71,13 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    let step_value = *step.as_time().as_base();
-    let shift = prefactor_shift(step_value);
-    evaluate_stages::<T, System, STAGES>(system, start, step_value, shift, state, workspace)?;
-    output.copy_from_slice(state);
-    combine::<T, 1, STAGES>(
-        &mut [output],
-        dimension,
-        [step_value],
-        [shift],
-        &workspace.derivatives,
-        &[&workspace.coefficients.b],
-    );
+    let clock = StepClock { start, end };
+    let prefactor = Prefactor::new::<Method, STAGES>(*step.as_time().as_base());
+    with_fixed_dimension!(dimension, FIXED => {
+        advance::<T, System, Method, STAGES, FIXED>(
+            system, clock, prefactor, state, output, workspace,
+        )
+    })?;
 
     Ok(StepReport::new(start, end, step, STAGES))
 }
@@ -96,11 +95,12 @@ where
 ///
 /// Returns [`StepError::DimensionMismatch`] before evaluation when the state,
 /// output, error-estimate slice, or workspace dimensions disagree,
-/// [`StepError::Time`] when a stage or end instant overflows to a non-finite
-/// value or the end instant does not advance, or [`StepError::System`] when the
-/// system rejects a stage evaluation. An invalid end instant is rejected
-/// before stage evaluation or writes to either output. Components outside the
-/// scalar's range are non-finite values, as for [`step_into`].
+/// [`StepError::Time`] when the end instant overflows to a non-finite value or
+/// does not advance, or [`StepError::System`] when the system rejects a stage
+/// evaluation. Every stage instant lies between the two end points. An invalid
+/// end instant is rejected before stage evaluation or writes to either output.
+/// Components outside the scalar's range are non-finite values, as for
+/// [`step_into`].
 pub fn step_embedded_into<T, System, Method, const STAGES: usize>(
     system: &System,
     _method: Method,
@@ -126,82 +126,32 @@ where
 
     let end = start.advance(step).map_err(StepError::Time)?;
     workspace.prepare::<Method>();
-    let step_value = *step.as_time().as_base();
-    let shift = prefactor_shift(step_value);
-    evaluate_stages::<T, System, STAGES>(system, start, step_value, shift, state, workspace)?;
-    output.copy_from_slice(state);
+    let clock = StepClock { start, end };
+    let prefactor = Prefactor::new::<Method, STAGES>(*step.as_time().as_base());
+    with_fixed_dimension!(dimension, FIXED => {
+        advance::<T, System, Method, STAGES, FIXED>(
+            system, clock, prefactor, state, output, workspace,
+        )
+    })?;
     if T::BYTE_WIDTH < 4 {
-        combine::<T, 1, STAGES>(
-            &mut [output],
-            dimension,
-            [step_value],
-            [0],
+        narrow_defect::<T, Method, STAGES>(
+            error_estimate,
+            prefactor.step(),
             &workspace.derivatives,
-            &[&workspace.coefficients.b],
         );
-        narrow_defect::<T, Method, STAGES>(error_estimate, step_value, &workspace.derivatives);
     } else {
         workspace.prepare_error_weights::<Method>();
-        // The defect weights are below one, so only a tiny step needs scaling.
-        let defect_shift = shift.max(0);
-        let defect_step = if defect_shift == 0 {
-            step_value
-        } else {
-            step_value.scale_binary(defect_shift)
-        };
-        error_estimate.fill(<T as NumericElement>::ZERO);
-        combine::<T, 2, STAGES>(
-            &mut [output, error_estimate],
-            dimension,
-            [step_value, defect_step],
-            [shift, 0],
-            &workspace.derivatives,
-            &[&workspace.coefficients.b, &workspace.error_weights],
-        );
-        if defect_shift != 0 {
-            for estimate in error_estimate {
-                *estimate = estimate.scale_binary(-defect_shift);
-            }
-        }
+        with_fixed_dimension!(dimension, FIXED => {
+            prefactor.defect::<DefectRow<Method>, STAGES, FIXED>(
+                error_estimate,
+                &workspace.derivatives,
+                &workspace.error_weights,
+            );
+        });
     }
 
     Ok(StepReport::new(start, end, step, STAGES))
 }
-
-/// Power of two to move from the slopes to the step before weighting it, so
-/// that `step * weight` keeps its precision. Zero for every ordinary step.
-///
-/// Each nonzero coefficient in the sealed tableaus (including defect weights)
-/// has a magnitude between `2^-10` and `2^4`:
-///
-/// - A tiny binary32 or binary64 step gets a positive shift that keeps even
-///   the smallest step's nonzero prefactors normal. The shifted defect step
-///   and the sum of absolute defect weights are both less than one, so that
-///   lane cannot overflow for finite slopes.
-/// - A step within `2^4` of the format's overflow gets [`LARGE_STEP_SHIFT`],
-///   under which no prefactor overflows.
-fn prefactor_shift<T: FloatElement>(step: T) -> i32 {
-    const TINY_BINARY32_STEP: f64 = f64::from_bits((1023 - 112) << 52);
-    const TINY_BINARY64_STEP: f64 = f64::from_bits((1023 - 1008) << 52);
-    const WEIGHT_BOUND: f64 = 16.0;
-    if !(step * T::from_f64(WEIGHT_BOUND)).is_finite() {
-        LARGE_STEP_SHIFT
-    } else if T::BYTE_WIDTH == 4 {
-        if step < T::from_f64(TINY_BINARY32_STEP) {
-            36
-        } else {
-            0
-        }
-    } else if T::BYTE_WIDTH == 8 && step < T::from_f64(TINY_BINARY64_STEP) {
-        64
-    } else {
-        0
-    }
-}
-
-/// Exponent of the bound `2^4` on every tableau weight, moved from a large
-/// step to its slopes.
-const LARGE_STEP_SHIFT: i32 = -4;
 
 /// Use the tableau's binary64 precision for narrow formats. In particular,
 /// neither the coefficient nor the partially weighted stage needs to fit in
@@ -227,50 +177,148 @@ where
     }
 }
 
-fn evaluate_stages<T, System, const STAGES: usize>(
-    system: &System,
+/// The validated end points of a step.
+#[derive(Clone, Copy)]
+struct StepClock<T> {
     start: Instant<T>,
-    step_value: T,
-    shift: i32,
+    end: Instant<T>,
+}
+
+impl<T: FloatElement> StepClock<T> {
+    /// `start + fraction · step`, rounded once.
+    ///
+    /// `exact` is the tableau's own fraction, in `[0, 1]`. At zero and one the
+    /// sum is `start + 0` and the validated `end`, and needs no fused
+    /// operation. In between, the exact sum lies between `start` and
+    /// `start + step`, so its rounded value lies between the finite `start` and
+    /// `end` and needs no check of its own.
+    #[inline]
+    fn stage(self, step: T, exact: f64, fraction: T) -> Instant<T> {
+        let start = *self.start.as_time().as_base();
+        let value = if exact.to_bits() == 1.0_f64.to_bits() {
+            return self.end;
+        } else if exact == 0.0 {
+            start + <T as NumericElement>::ZERO
+        } else {
+            step.scalar_fmadd(fraction, start)
+        };
+        Instant::from_finite(Time::from_base(value))
+    }
+}
+
+/// Whether every stage of `Method` is evaluated within the step.
+const fn stages_lie_within_the_step<Method, const STAGES: usize>() -> bool
+where
+    Method: ExplicitTableau<STAGES>,
+{
+    let mut stage = 0;
+    while stage < STAGES {
+        if !(Method::C[stage] >= 0.0 && Method::C[stage] <= 1.0) {
+            return false;
+        }
+        stage += 1;
+    }
+    true
+}
+
+/// Evaluate every stage slope and write the primary result to `output`.
+fn advance<T, System, Method, const STAGES: usize, const FIXED: usize>(
+    system: &System,
+    clock: StepClock<T>,
+    prefactor: Prefactor<T>,
+    state: &[T],
+    output: &mut [T],
+    workspace: &mut StepWorkspace<T, STAGES>,
+) -> Result<(), StepError<System::Error>>
+where
+    T: FloatElement,
+    System: ExplicitSystem<T>,
+    Method: ExplicitTableau<STAGES>,
+{
+    evaluate_stages::<T, System, Method, STAGES, FIXED>(
+        system, clock, prefactor, state, workspace,
+    )?;
+    write_primary::<T, Method, STAGES, FIXED>(output, state, prefactor, workspace);
+    Ok(())
+}
+
+/// Evaluate every stage slope into `workspace.derivatives`.
+///
+/// On success `workspace.stage_state` still holds the state of the last stage.
+fn evaluate_stages<T, System, Method, const STAGES: usize, const FIXED: usize>(
+    system: &System,
+    clock: StepClock<T>,
+    prefactor: Prefactor<T>,
     state: &[T],
     workspace: &mut StepWorkspace<T, STAGES>,
 ) -> Result<(), StepError<System::Error>>
 where
     T: FloatElement,
     System: ExplicitSystem<T>,
+    Method: ExplicitTableau<STAGES>,
 {
-    let dimension = state.len();
-
-    let start_value = *start.as_time().as_base();
+    let dimension = dimension_or::<FIXED>(state.len());
+    let state = &state[..dimension];
+    let stage_state = &mut workspace.stage_state[..dimension];
     let coefficients = &workspace.coefficients;
+    const {
+        assert!(stages_lie_within_the_step::<Method, STAGES>());
+    }
 
     for stage in 0..STAGES {
-        workspace.stage_state.copy_from_slice(state);
-
-        for previous_stage in 0..stage {
-            let derivative = stage_derivative(&workspace.derivatives, previous_stage, dimension);
-            accumulate(
-                &mut workspace.stage_state,
-                derivative,
-                step_value,
-                coefficients.a[stage][previous_stage],
-                shift,
-            );
-        }
-
-        let stage_value = step_value.scalar_fmadd(coefficients.c[stage], start_value);
-        let stage_time = Instant::new(Time::from_base(stage_value)).map_err(StepError::Time)?;
+        stage_state_into::<T, Method, STAGES, FIXED>(
+            stage_state,
+            state,
+            &workspace.derivatives,
+            prefactor,
+            &coefficients.a[stage],
+            stage,
+        );
+        let time = clock.stage(prefactor.step(), Method::C[stage], coefficients.c[stage]);
         let offset = stage * dimension;
         system
             .evaluate(
-                stage_time,
-                &workspace.stage_state,
+                time,
+                stage_state,
                 &mut workspace.derivatives[offset..offset + dimension],
             )
             .map_err(StepError::System)?;
     }
 
     Ok(())
+}
+
+/// Write the state of `stage`: a sum of `stage` terms, each count a function
+/// of its own so that the terms unroll.
+#[inline]
+fn stage_state_into<T, Method, const STAGES: usize, const FIXED: usize>(
+    output: &mut [T],
+    base: &[T],
+    derivatives: &[T],
+    prefactor: Prefactor<T>,
+    weights: &[T; STAGES],
+    stage: usize,
+) where
+    T: FloatElement,
+    Method: ExplicitTableau<STAGES>,
+{
+    macro_rules! by_term_count {
+        ($($terms:literal)*) => {
+            match stage {
+                $($terms => prefactor.combine::<StageRow<Method, STAGES>, $terms, FIXED>(
+                    output,
+                    base,
+                    derivatives,
+                    weights.first_chunk().expect("invariant: a row has a weight per stage"),
+                ),)*
+                _ => unreachable!("invariant: no shipped tableau has more stages"),
+            }
+        };
+    }
+    const {
+        assert!(STAGES <= 7, "add the term counts of a larger tableau below");
+    }
+    by_term_count!(0 1 2 3 4 5 6);
 }
 
 /// Borrow the contiguous derivative vector for one stage.
@@ -284,62 +332,53 @@ fn stage_derivative<T>(derivatives: &[T], stage: usize, dimension: usize) -> &[T
     &derivatives[offset..offset + dimension]
 }
 
-/// Accumulate `N` weighted stage-derivative combinations over one workspace.
+/// Write the primary result after [`evaluate_stages`].
 ///
-/// Each initialized output receives `step · Σ_stage weights[n][stage] · k_stage`.
-/// The primary starts from the state; the error lane starts from zero.
-/// The const-generic loops share stage loads with no dynamic dispatch or
-/// per-stage scalar conversion.
-fn combine<T, const N: usize, const STAGES: usize>(
-    outputs: &mut [&mut [T]; N],
-    dimension: usize,
-    step_values: [T; N],
-    shifts: [i32; N],
-    derivatives: &[T],
-    weights: &[&[T; STAGES]; N],
+/// When the last stage already sits on the primary weights, its state is the
+/// primary sum without the last slope, term by term in the same order, and only
+/// that slope is added.
+#[inline]
+fn write_primary<T, Method, const STAGES: usize, const FIXED: usize>(
+    output: &mut [T],
+    state: &[T],
+    prefactor: Prefactor<T>,
+    workspace: &StepWorkspace<T, STAGES>,
 ) where
     T: FloatElement,
+    Method: ExplicitTableau<STAGES>,
 {
-    for stage in 0..STAGES {
-        let derivative = stage_derivative(derivatives, stage, dimension);
-        for (lane, (output, stage_weights)) in outputs.iter_mut().zip(weights).enumerate() {
-            accumulate(
-                output,
-                derivative,
-                step_values[lane],
-                stage_weights[stage],
-                shifts[lane],
-            );
-        }
+    let weights = &workspace.coefficients.b;
+    if const { last_stage_is_primary::<Method, STAGES>() } {
+        let last = STAGES - 1;
+        let dimension = dimension_or::<FIXED>(output.len());
+        prefactor.combine::<LastPrimaryWeight<Method, STAGES>, 1, FIXED>(
+            output,
+            &workspace.stage_state,
+            stage_derivative(&workspace.derivatives, last, dimension),
+            &[weights[last]],
+        );
+    } else {
+        prefactor.combine::<PrimaryRow<Method>, STAGES, FIXED>(
+            output,
+            state,
+            &workspace.derivatives,
+            weights,
+        );
     }
 }
 
-/// Add `step * weight * slope` to each component with one rounding of the sum.
-///
-/// `shift` is the step's [`prefactor_shift`]. Moving it between the factors
-/// changes both by exact powers of two, so the product is the same real
-/// number; only the prefactor is formed inside the normal range.
-#[inline]
-fn accumulate<T: FloatElement>(output: &mut [T], slopes: &[T], step: T, weight: T, shift: i32) {
-    if shift == 0 {
-        let factor = step * weight;
-        for (result, slope) in output.iter_mut().zip(slopes) {
-            *result = factor.scalar_fmadd(*slope, *result);
+/// Whether the last stage weights the earlier slopes as the primary result
+/// does.
+const fn last_stage_is_primary<Method, const STAGES: usize>() -> bool
+where
+    Method: ExplicitTableau<STAGES>,
+{
+    let mut stage = 0;
+    while stage + 1 < STAGES {
+        if Method::A[STAGES - 1][stage].to_bits() != Method::B[stage].to_bits() {
+            return false;
         }
-    } else {
-        let direct = step * weight;
-        let (factor, slope_shift) = if shift < 0 && direct.is_finite() {
-            // Most weights of a large step leave the ordinary product in range.
-            (direct, 0)
-        } else {
-            (step.scale_binary(shift) * weight, -shift)
-        };
-        // Move the scale between factors before the FMA; scaling the state
-        // could overflow, and multiplying the unscaled slope by the weight could
-        // too. A slope that overflows here belongs to a product far outside the
-        // format, which no finite state can cancel.
-        for (result, slope) in output.iter_mut().zip(slopes) {
-            *result = factor.scalar_fmadd(slope.scale_binary(slope_shift), *result);
-        }
+        stage += 1;
     }
+    STAGES > 1
 }

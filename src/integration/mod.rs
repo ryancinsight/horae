@@ -10,6 +10,7 @@
 //! iteration in an [`ImplicitWorkspace`]. [`BackwardEuler`] is the one shipped
 //! [`ImplicitMethod`]; the method argument does not yet select behaviour.
 
+mod combination;
 mod error;
 mod implicit;
 pub mod partitioned;

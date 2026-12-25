@@ -26,6 +26,14 @@ All notable changes to Horae are documented in this file.
   two instants, a different duration, with `was_shortened() == false`
   ([#186](https://github.com/ryancinsight/horae/issues/186)).
 
+### Changed
+
+- `step_into` and `step_embedded_into` run faster at every state length, with
+  every result unchanged bit for bit. On a target without a hardware fused
+  multiply-add, an embedded Dormand–Prince step takes a little over half its
+  former time for one to three variables and about two thirds for longer
+  states. The benchmark `embedded_step` compares it with hand-written loops.
+
 ## [0.8.0] - 2026-12-17
 
 ### Breaking
