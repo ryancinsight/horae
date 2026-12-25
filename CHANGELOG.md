@@ -21,6 +21,10 @@ All notable changes to Horae are documented in this file.
   Dormand–Prince stage five turned such a step into NaN. Every step whose
   weighted durations are finite keeps its result bit for bit
   ([#185](https://github.com/ryancinsight/horae/issues/185)).
+- `EventSchedule::clip_step` returns the proposed step unchanged when the
+  proposed endpoint rounds onto the event. It returned the difference of the
+  two instants, a different duration, with `was_shortened() == false`
+  ([#186](https://github.com/ryancinsight/horae/issues/186)).
 
 ## [0.8.0] - 2026-12-17
 

@@ -14,6 +14,7 @@ mod adaptive_retry;
 mod adaptive_typing;
 mod allocation;
 mod embedded;
+mod event_endpoint;
 mod fixed_step;
 mod implicit_last_correction;
 mod implicit_nonfinite;
