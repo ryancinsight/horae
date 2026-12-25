@@ -26,6 +26,16 @@ All notable changes to Horae are documented in this file.
   two instants, a different duration, with `was_shortened() == false`
   ([#186](https://github.com/ryancinsight/horae/issues/186)).
 
+### Changed
+
+- `step_into` and `step_embedded_into` have less overhead, with every result
+  unchanged bit for bit. An embedded Dormand–Prince step takes about half its
+  former time for one to three variables and about two thirds for longer
+  states on a target without a hardware fused multiply-add. RK4 gains with and
+  without one. The step code for one, two and three variables is compiled
+  separately, so binaries grow. The benchmark `embedded_step` compares the
+  steps with hand-written loops.
+
 ## [0.8.0] - 2026-12-17
 
 ### Breaking

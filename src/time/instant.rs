@@ -28,6 +28,13 @@ where
         }
     }
 
+    /// Construct an instant whose finiteness the caller has already shown.
+    #[inline]
+    pub(crate) fn from_finite(time: Time<T>) -> Self {
+        debug_assert!(time.as_base().is_finite());
+        Self(time)
+    }
+
     /// Borrow the underlying Aequitas time quantity.
     #[inline]
     #[must_use]
