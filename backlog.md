@@ -2,6 +2,12 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
+<a id="horae-tiny-explicit-prefactors"></a>
+## HORAE-TINY-EXPLICIT-PREFACTORS — Preserve tiny-step stage and output increments [patch]
+- Baseline `6155656e`: explicit midpoint loses the intermediate state and RK4 loses the final increment when a weighted duration underflows before the stage slope is applied.
+- Oracle: constant-rate analytic increments and the midpoint callback state, including a rounded stage clock distinct from the state calculation. See [checklist](checklist.md#stable-release-checklist).
+- Scope: binary32/binary64 explicit tableaus; reduced-precision behavior and implicit methods are separate.
+
 <a id="horae-stable-provider-consumer"></a>
 ## HORAE-STABLE-PROVIDER-CONSUMER — Qualify the released provider range with a consuming integrator [major] — todo
 - priority: verification; milestone: M-stability; needs: none; scope: `gap_audit.md`, `examples/provider_boundary.rs`, `tests/main/provider_boundary.rs`; basis: `6dbe9a1cdb73`.
@@ -414,7 +420,7 @@ verified; each carries its own acceptance oracle.
 - Scope: `tests/`. Non-goals: no controller API change.
 - Acceptance oracle: a test drives `step_embedded_into` on a system with a
   closed-form solution, feeds the resulting error-estimate slice and state
-  scale into `AdaptiveController::assess::<5>`, asserts a `Reject` at a step
+  scale into `AdaptiveController::assess_embedded`, asserts a `Reject` at a step
   that exceeds tolerance, re-steps at the suggested step, asserts `Accept`,
   and asserts the accepted state against the closed-form oracle within a
   derived bound.
@@ -423,7 +429,7 @@ verified; each carries its own acceptance oracle.
   `examples/ordered_decay.rs:57`) pass hand-written error values; the
   estimator-to-controller composition is untested.
 - **Delivered 2026-09-02** as `tests/adaptive_loop.rs`. A real
-  `step_embedded_into` estimate on `y' = -y` drives `assess::<5>`: the coarse
+  `step_embedded_into` estimate on `y' = -y` drives `assess_embedded`: the coarse
   step is rejected, each proposal is asserted strictly smaller, the loop runs
   to `Accept`, and the accepted state is asserted against `e^(-h)` within twice
   the local error the controller just certified — the estimate is accurate to

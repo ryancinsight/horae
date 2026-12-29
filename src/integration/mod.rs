@@ -10,12 +10,14 @@
 //! iteration in an [`ImplicitWorkspace`]. [`BackwardEuler`] is the one shipped
 //! [`ImplicitMethod`]; the method argument does not yet select behaviour.
 
+mod combination;
 mod error;
 mod implicit;
 pub mod partitioned;
 mod report;
 mod stepper;
 pub mod tableau;
+mod tolerance;
 mod workspace;
 
 pub use error::{SliceRole, StepError, WorkspaceError};
@@ -25,4 +27,5 @@ pub use implicit::{
 };
 pub use report::StepReport;
 pub use stepper::{EmbeddedOutputs, step_embedded_into, step_into};
+pub use tolerance::ResidualTolerance;
 pub use workspace::StepWorkspace;

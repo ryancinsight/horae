@@ -79,6 +79,9 @@ proptest! {
 
         prop_assert_eq!(endpoint, event);
         prop_assert_eq!(clipped.event(), Some(event));
+        // `start + proposed >= event` exactly, and rounding the difference to
+        // the event is monotone, so it cannot pass the proposal.
+        prop_assert!(clipped.step() <= proposed);
     }
 
 }

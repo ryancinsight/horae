@@ -76,25 +76,29 @@ jobs:
       - name: Book tests
         run: |
           toolchain="$(rustup show active-toolchain | awk '{print $1}')"
-          rustup run "$toolchain" cargo build --all-features --locked
           rustup run "$toolchain" rustdoc --version
           # `-L target/debug/deps` shows rustdoc every artifact the restored cache
-          # holds: `.rmeta` from check/clippy runs beside the build's `.rlib`, at
-          # several hashes, and it refuses (E0464 "multiple candidates for
-          # `rmeta` dependency `aequitas`"). Doctests link rlibs and proc-macro
-          # dylibs only; hand them one copy per crate, the newest.
+          # holds: `.rmeta` from check/clippy runs beside the build's `.rlib`, and
+          # older versions of a dependency left by earlier lockfiles. Doctests
+          # link rlibs and proc-macro dylibs only, so stage exactly the ones this
+          # build links, as cargo reports them (fresh artifacts included), rather
+          # than guessing by file time, which picked a stale aequitas and eunomia.
+          mkdir -p target
+          rustup run "$toolchain" cargo build --all-features --locked --message-format=json-render-diagnostics > target/book-build.json
           python3 - <<'EOF'
-          import pathlib, re, shutil
-          deps = pathlib.Path("target/debug/deps")
+          import json, pathlib, shutil
           out = pathlib.Path("target/booklibs"); shutil.rmtree(out, ignore_errors=True); out.mkdir()
-          newest = {}
-          for artifact in list(deps.glob("*.rlib")) + list(deps.glob("*.so")):
-              crate = re.sub(r"-[0-9a-f]{16}\.(rlib|so)$", "", artifact.name)
-              if crate not in newest or artifact.stat().st_mtime > newest[crate].stat().st_mtime:
-                  newest[crate] = artifact
-          for artifact in newest.values():
-              shutil.copy2(artifact, out / artifact.name)
-          print(f"{len(newest)} crates staged for the book tests")
+          staged = 0
+          for line in pathlib.Path("target/book-build.json").read_text(encoding="utf-8").splitlines():
+              message = json.loads(line)
+              if message.get("reason") != "compiler-artifact":
+                  continue
+              for name in message.get("filenames", []):
+                  artifact = pathlib.Path(name)
+                  if artifact.suffix in {".rlib", ".so"}:
+                      shutil.copy2(artifact, out / artifact.name)
+                      staged += 1
+          print(f"{staged} artifacts staged for the book tests")
           EOF
           rustup run "$toolchain" mdbook test docs/book -L target/booklibs
       - name: Feature check
@@ -111,6 +115,26 @@ jobs:
         run: cargo doc --workspace --locked --no-deps --all-features
       - name: Example
         run: cargo run --locked --example ordered_decay
+      - name: Fresh typed provider consumer
+        run: |
+          consumer="$(mktemp -d)"
+          mkdir -p "$consumer/src"
+          cp examples/provider_boundary.rs "$consumer/src/main.rs"
+          cat > "$consumer/Cargo.toml" <<EOF
+          [package]
+          name = "horae-provider-consumer"
+          version = "0.0.0"
+          edition = "2024"
+          [dependencies]
+          horae = { package = "horae-time", path = "$PWD", default-features = false }
+          aequitas = { version = "=0.14.4", default-features = false }
+          eunomia = { version = "=0.14.1", default-features = false }
+          EOF
+          cargo generate-lockfile --manifest-path "$consumer/Cargo.toml"
+          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -d
+          cargo tree --locked --manifest-path "$consumer/Cargo.toml" -i aequitas@0.14.4
+          cargo run --locked --manifest-path "$consumer/Cargo.toml"
+          cargo run --locked --example provider_boundary
 
   # The declared floor, actually built. `rust-toolchain.toml` pins 1.97.0, and
   # a committed pin outranks whatever a setup action selects — so the floor is

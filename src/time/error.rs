@@ -8,6 +8,8 @@ pub enum TimeError {
     NonFinite,
     /// A step size is zero or negative.
     NonPositiveStep,
+    /// A positive step does not advance the instant at the scalar's precision.
+    NoProgress,
 }
 
 impl fmt::Display for TimeError {
@@ -15,6 +17,7 @@ impl fmt::Display for TimeError {
         match self {
             Self::NonFinite => formatter.write_str("simulation time must be finite"),
             Self::NonPositiveStep => formatter.write_str("step size must be greater than zero"),
+            Self::NoProgress => formatter.write_str("step is too small to advance simulation time"),
         }
     }
 }

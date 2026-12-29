@@ -28,6 +28,13 @@ where
         }
     }
 
+    /// Construct an instant whose finiteness the caller has already shown.
+    #[inline]
+    pub(crate) fn from_finite(time: Time<T>) -> Self {
+        debug_assert!(time.as_base().is_finite());
+        Self(time)
+    }
+
     /// Borrow the underlying Aequitas time quantity.
     #[inline]
     #[must_use]
@@ -47,10 +54,16 @@ where
     /// # Errors
     ///
     /// Returns [`TimeError::NonFinite`] when addition overflows the scalar's
-    /// finite range.
+    /// finite range, or [`TimeError::NoProgress`] when the sum rounds back
+    /// to the starting instant.
     #[inline]
     pub fn advance(self, step: StepSize<T>) -> Result<Self, TimeError> {
-        Self::new(self.0 + step.into_time())
+        let end = Self::new(self.0 + step.into_time())?;
+        if end > self {
+            Ok(end)
+        } else {
+            Err(TimeError::NoProgress)
+        }
     }
 
     /// Return the positive distance from `earlier` to this instant.

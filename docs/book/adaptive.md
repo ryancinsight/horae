@@ -6,19 +6,28 @@ domain-agnostic and allocation-free.
 
 ## The Adaptive Controller
 
-An `AdaptiveController<T>` accepts five parameters:
+An `AdaptiveController<T>` is built from named tolerances and scale limits.
+The absolute tolerance is in the state units. The relative tolerance, safety
+factor, and scale limits are dimensionless ratios, so they cannot be placed
+in the absolute field.
 
 ```rust
+# extern crate aequitas;
 # extern crate horae;
-# use horae::adaptive::AdaptiveController;
+# use aequitas::systems::si::quantities::Dimensionless;
+# use horae::adaptive::{AdaptiveController, AdaptiveTolerances, StepScaleLimits};
 # fn main() -> Result<(), Box<dyn core::error::Error>> {
 
-let controller = AdaptiveController::<f64>::new(
-    1.0e-8,  // absolute_tolerance
-    1.0e-5,  // relative_tolerance
-    0.9,     // safety_factor
-    0.2,     // minimum_scale
-    5.0,     // maximum_scale
+let controller = AdaptiveController::from_tolerances(
+    AdaptiveTolerances {
+        absolute: 1.0e-8,
+        relative: Dimensionless::from_base(1.0e-5),
+    },
+    StepScaleLimits {
+        safety: Dimensionless::from_base(0.9),
+        min: Dimensionless::from_base(0.2),
+        max: Dimensionless::from_base(5.0),
+    },
 )?;
 # let _ = controller;
 # Ok(())
@@ -40,13 +49,16 @@ This mixed scale combines:
 **safety_factor**:
 A multiplicative guard (∈ (0, 1]), typically 0.9. The suggested scale is:
 ```text
+// ORDER describes the estimate: O(h^(ORDER+1)), not the accepted state.
 suggested_scale = safety * normalized_error^(-1/(ORDER+1))
 ```
 
 A smaller safety factor produces more conservative steps (more rejections).
 
 **minimum_scale** and **maximum_scale**:
-Bounds on the step multiplier (typically ∈ [0.1, 1] and [1, 5], respectively).
+Both limits must be finite with `0 < minimum_scale < 1 <= maximum_scale`.
+The minimum may exceed safety. For example, a minimum of 0.95 limits
+shrinkage to 5% per attempt in exact arithmetic even with safety 0.9.
 Even if error suggests a huge step, it is clamped to `maximum_scale * current_step`.
 
 ## Step Assessment
@@ -57,15 +69,35 @@ To assess a proposed step:
 # extern crate aequitas;
 # extern crate horae;
 # use aequitas::systems::si::quantities::Time;
-# use horae::{adaptive::AdaptiveController, time::StepSize};
+# use aequitas::systems::si::quantities::Dimensionless;
+# use horae::adaptive::{
+#     AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepScaleLimits,
+# };
+# use horae::time::StepSize;
 # fn main() -> Result<(), Box<dyn core::error::Error>> {
-# let controller = AdaptiveController::<f64>::new(1.0e-8, 1.0e-5, 0.9, 0.2, 5.0)?;
+# let controller = AdaptiveController::from_tolerances(
+#     AdaptiveTolerances {
+#         absolute: 1.0e-8,
+#         relative: Dimensionless::from_base(1.0e-5),
+#     },
+#     StepScaleLimits {
+#         safety: Dimensionless::from_base(0.9),
+#         min: Dimensionless::from_base(0.2),
+#         max: Dimensionless::from_base(5.0),
+#     },
+# )?;
 # let step_size = StepSize::new(Time::from_base(0.1))?;
 
 let error = 0.005;
 let scale = 1.0;  // reference state scale (e.g., max(|y|))
 
-let assessment = controller.assess::<4>(step_size, error, scale)?;
+let assessment = controller.assess::<4>(
+    step_size,
+    AdaptiveObservation {
+        absolute_error: error,
+        reference_scale: scale,
+    },
+)?;
 # let _ = assessment;
 # Ok(())
 # }
@@ -82,15 +114,27 @@ A step is accepted if `normalized_error ≤ 1.0`. Otherwise, it is rejected.
 
 ## Accept/Reject Workflow
 
-A typical adaptive loop:
+A successful `Reject` always supplies a finite, positive, strictly smaller
+`StepSize<T>`. Discard the trial and retry from the same state and time.
+If the factor or product rounds back to the input, assessment returns
+`AdaptiveError::NoRetryProgress`. Invalid products such as zero from
+underflow return `AdaptiveError::SuggestedStep`. Propagate errors immediately.
+A smaller step does not guarantee acceptance or a representable clock
+advance. Callers should bound attempts and verify that time advances.
+
+This Dormand–Prince 5(4) example uses the embedded defect to estimate
+the local error. The accepted solution has order 5; the estimate scales as
+`O(h^5)`, so the controller uses exponent `1/5`. The attempt limit is a caller policy.
 
 ```rust
 # extern crate aequitas;
 # extern crate horae;
-# use aequitas::systems::si::quantities::Time;
+# use aequitas::systems::si::quantities::{Dimensionless, Time};
 # use horae::{
-#     adaptive::{AdaptiveController, StepDecision},
-#     integration::{step_into, tableau::Rk4, StepWorkspace},
+#     adaptive::{
+#         AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepDecision, StepScaleLimits,
+#     },
+#     integration::{step_embedded_into, tableau::DormandPrince, EmbeddedOutputs, StepWorkspace},
 #     system::ExplicitSystem,
 #     time::{Instant, StepSize},
 # };
@@ -118,33 +162,55 @@ A typical adaptive loop:
 #     }
 # }
 # fn main() -> Result<(), Box<dyn core::error::Error>> {
-# let controller = AdaptiveController::<f64>::new(1.0e-8, 1.0e-5, 0.9, 0.2, 5.0)?;
+# let controller = AdaptiveController::from_tolerances(
+#     AdaptiveTolerances {
+#         absolute: 1.0e-8,
+#         relative: Dimensionless::from_base(1.0e-5),
+#     },
+#     StepScaleLimits {
+#         safety: Dimensionless::from_base(0.9),
+#         min: Dimensionless::from_base(0.2),
+#         max: Dimensionless::from_base(5.0),
+#     },
+# )?;
 # let mut current_time = Instant::new(Time::from_base(0.0))?;
-# let mut step_size = StepSize::new(Time::from_base(0.01))?;
+# let mut step_size = StepSize::new(Time::from_base(1.0))?;
 # let mut state = [1.0];
 # let mut trial_state = [0.0];
-# let mut workspace = StepWorkspace::<f64, 4>::new(1)?;
+# let mut defect = [0.0];
+# let mut workspace = StepWorkspace::<f64, 7>::new(1)?;
 # let system = Decay;
 
+let mut remaining = 64_u32;
 loop {
+    remaining = remaining.checked_sub(1).ok_or("attempt limit reached")?;
+    if current_time.advance(step_size)? <= current_time {
+        return Err("step cannot advance the clock".into());
+    }
     // Attempt a trial step
-    let report = step_into(
+    let report = step_embedded_into(
         &system,
-        Rk4,
+        DormandPrince,
         current_time,
         step_size,
         &state,
-        &mut trial_state,
+        EmbeddedOutputs::new(&mut trial_state, &mut defect),
         &mut workspace,
     )?;
-    
-    // Estimate error (example: compare with lower-order method)
-    let estimated_error = (state[0] - trial_state[0]).abs();
-    
+
+    let estimated_error = defect[0].abs();
+
     // Assess
     let reference_scale = state[0].abs().max(1.0e-12);
-    let assessment = controller.assess::<4>(step_size, estimated_error, reference_scale)?;
-    
+    let assessment = controller.assess_embedded(
+        DormandPrince,
+        step_size,
+        AdaptiveObservation {
+            absolute_error: estimated_error,
+            reference_scale,
+        },
+    )?;
+
     match assessment.decision() {
         StepDecision::Accept => {
             current_time = report.end();
@@ -160,20 +226,17 @@ loop {
         _ => return Err(UnsupportedDecision.into()),
     }
 }
+# assert!(current_time > Instant::new(Time::from_base(0.0))?);
+# assert!(*step_size.as_time().as_base() > 0.0);
 # Ok(())
 # }
 ```
 
 ## Scalar Coverage
 
-The adaptive controller is generic over `FloatElement`, supporting both `f64` and `f32`.
-Precision bounds are maintained appropriately:
-
-- `f64`: 4–8 rounding errors per tolerance check
-- `f32`: 8–12 rounding errors per tolerance check (due to lower precision)
-
-Both monomorphizations have identical semantics and are tested to the same
-behavioral contract.
+The controller uses Eunomia `FloatElement` and Aequitas time. The progress
+check compares the actual typed steps after scaling. Low precision can
+round a multiplier to one or erase a decrease near the smallest step.
 
 ## Non-Finite Handling
 
@@ -182,26 +245,55 @@ The controller rejects non-finite observations:
 ```rust
 # extern crate aequitas;
 # extern crate horae;
-# use aequitas::systems::si::quantities::Time;
-# use horae::{adaptive::AdaptiveController, time::StepSize};
+# use aequitas::systems::si::quantities::{Dimensionless, Time};
+# use horae::adaptive::{AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepScaleLimits};
+# use horae::time::StepSize;
 # fn main() -> Result<(), Box<dyn core::error::Error>> {
-# let controller = AdaptiveController::<f64>::new(1.0e-8, 1.0e-5, 0.9, 0.2, 5.0)?;
-# let overflow_controller = AdaptiveController::<f64>::new(
-#     1.0e-8,
-#     f64::MAX,
-#     0.9,
-#     0.2,
-#     5.0,
+# let controller = AdaptiveController::from_tolerances(
+#     AdaptiveTolerances {
+#         absolute: 1.0e-8,
+#         relative: Dimensionless::from_base(1.0e-5),
+#     },
+#     StepScaleLimits {
+#         safety: Dimensionless::from_base(0.9),
+#         min: Dimensionless::from_base(0.2),
+#         max: Dimensionless::from_base(5.0),
+#     },
+# )?;
+# let overflow_controller = AdaptiveController::from_tolerances(
+#     AdaptiveTolerances {
+#         absolute: 1.0e-8,
+#         relative: Dimensionless::from_base(f64::MAX),
+#     },
+#     StepScaleLimits {
+#         safety: Dimensionless::from_base(0.9),
+#         min: Dimensionless::from_base(0.2),
+#         max: Dimensionless::from_base(5.0),
+#     },
 # )?;
 # let step = StepSize::new(Time::from_base(0.1))?;
 
 // NaN or infinite error
-controller.assess::<4>(step, f64::NAN, 1.0)
-    .expect_err("NaN observation");  // AdaptiveError::NonFiniteObservation
+controller
+    .assess::<4>(
+        step,
+        AdaptiveObservation {
+            absolute_error: f64::NAN,
+            reference_scale: 1.0,
+        },
+    )
+    .expect_err("NaN observation"); // AdaptiveError::NonFiniteObservation
 
 // Overflow in tolerance calculation
-overflow_controller.assess::<4>(step, 1.0, 2.0)
-    .expect_err("overflow");  // AdaptiveError::NonFiniteTolerance
+overflow_controller
+    .assess::<4>(
+        step,
+        AdaptiveObservation {
+            absolute_error: 1.0,
+            reference_scale: 2.0,
+        },
+    )
+    .expect_err("overflow"); // AdaptiveError::NonFiniteTolerance
 # Ok(())
 # }
 ```

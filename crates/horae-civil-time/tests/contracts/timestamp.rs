@@ -166,3 +166,34 @@ fn older_timestamp_reports_round_trip_to_the_same_json_strings() {
         assert_eq!(record, expected);
     }
 }
+
+#[test]
+fn leap_second_position_uses_utc_month_end_after_applying_offset() {
+    let _trace = super::trace();
+    for input in [
+        "2024-03-15T10:20:60Z",
+        "2016-12-30T23:59:60Z",
+        "2016-12-31T23:59:60+01:00",
+        "2017-01-01T00:58:60+01:00",
+        "2024-02-28T23:59:60Z",
+        "2000-04-30T23:58:60Z",
+    ] {
+        assert_eq!(
+            input.parse::<UtcTimestamp>(),
+            Err(CivilTimeError::InvalidTimestamp),
+            "{input}"
+        );
+    }
+    for (input, utc) in [
+        ("1990-12-31T15:59:60-08:00", "1990-12-31T23:59:60Z"),
+        ("2017-01-01T00:44:60.125+00:45", "2016-12-31T23:59:60.125Z"),
+        // Structural validation, not a table of historical leap seconds.
+        ("1968-03-01T00:29:60+00:30", "1968-02-29T23:59:60Z"),
+        ("1900-02-28T22:59:60-01:00", "1900-02-28T23:59:60Z"),
+        ("9999-12-31T23:59:60Z", "9999-12-31T23:59:60Z"),
+    ] {
+        let value: UtcTimestamp = input.parse().expect("UTC month-end position");
+        assert!(value.is_leap_second(), "{input}");
+        assert_eq!(value.to_string(), utc);
+    }
+}
