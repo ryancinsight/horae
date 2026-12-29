@@ -5,7 +5,7 @@ use core::convert::Infallible;
 
 use aequitas::systems::si::quantities::Time;
 use horae::{
-    integration::{BackwardEuler, ImplicitWorkspace, step_implicit_into},
+    integration::{BackwardEuler, ImplicitWorkspace, ResidualTolerance, step_implicit_into},
     system::{ExplicitSystem, ImplicitSystem},
     time::{Instant, StepSize},
 };
@@ -66,7 +66,7 @@ fn backward_euler_recovers_linear_decay_closed_form() {
         &state,
         &mut output,
         &mut workspace,
-        1e-8,
+        ResidualTolerance::absolute(1e-8),
     )
     .expect("linear system converges in one Newton iteration");
 
@@ -99,7 +99,7 @@ fn backward_euler_solves_a_diagonal_two_component_system() {
         &state,
         &mut output,
         &mut workspace,
-        1e-8,
+        ResidualTolerance::absolute(1e-8),
     )
     .expect("decoupled linear system converges");
 
@@ -142,7 +142,7 @@ fn backward_euler_stays_bounded_on_a_stiff_two_scale_system() {
         &state,
         &mut output,
         &mut workspace,
-        1e-8,
+        ResidualTolerance::absolute(1e-8),
     )
     .expect("A-stable step converges");
 

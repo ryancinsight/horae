@@ -3,10 +3,10 @@
 use core::{any::type_name, convert::Infallible};
 
 use aequitas::systems::si::quantities::Time;
-use eunomia::{F32, F64, RealField};
+use eunomia::{F32, F64, FloatElement, RealField};
 use horae::{
     integration::{
-        EmbeddedOutputs, SliceRole, StepError, StepWorkspace, step_embedded_into,
+        EmbeddedOutputs, SliceRole, StepError, StepWorkspace, step_embedded_into, step_into,
         tableau::{DormandPrince, EmbeddedExplicitTableau, ExplicitTableau},
     },
     system::ExplicitSystem,
@@ -15,7 +15,7 @@ use horae::{
 
 struct FourthDegreeRate;
 
-impl<T: RealField> ExplicitSystem<T> for FourthDegreeRate {
+impl<T: FloatElement> ExplicitSystem<T> for FourthDegreeRate {
     type Error = Infallible;
 
     fn evaluate(
@@ -30,7 +30,7 @@ impl<T: RealField> ExplicitSystem<T> for FourthDegreeRate {
     }
 }
 
-fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1]) {
+fn run<T: FloatElement>(rate: &FourthDegreeRate, step_value: T, initial: T) -> ([T; 1], [T; 1]) {
     let start = Instant::new(Time::from_base(T::from_f64(0.0))).expect("invariant: finite fixture");
     let step =
         StepSize::new(Time::from_base(step_value)).expect("invariant: positive finite fixture");
@@ -42,7 +42,7 @@ fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1])
         DormandPrince,
         start,
         step,
-        &[T::from_f64(0.0)],
+        &[initial],
         EmbeddedOutputs::new(&mut output, &mut error),
         &mut workspace,
     )
@@ -53,6 +53,19 @@ fn run<T: RealField>(rate: &FourthDegreeRate, step_value: T) -> ([T; 1], [T; 1])
         report.end(),
         start.advance(step).expect("invariant: finite end")
     );
+    let mut plain = [T::from_f64(0.0)];
+    let plain_report = step_into(
+        rate,
+        DormandPrince,
+        start,
+        step,
+        &[initial],
+        &mut plain,
+        &mut workspace,
+    )
+    .expect("invariant: polynomial rate is infallible");
+    assert_eq!(plain_report, report);
+    assert_eq!(output[0].to_f64().to_bits(), plain[0].to_f64().to_bits());
     (output, error)
 }
 
@@ -81,8 +94,8 @@ where
     let rate = FourthDegreeRate;
     let large = T::from_f64(0.5);
     let small = T::from_f64(0.25);
-    let (large_output, large_error) = run::<T>(&rate, large);
-    let (small_output, small_error) = run::<T>(&rate, small);
+    let (large_output, large_error) = run::<T>(&rate, large, T::from_f64(0.0));
+    let (small_output, small_error) = run::<T>(&rate, small, T::from_f64(0.0));
 
     // The fifth-order primary result integrates t^4 exactly in exact
     // arithmetic, so the deviation is rounding alone.
@@ -120,6 +133,120 @@ fn embedded_step_matches_polynomial_oracle_and_scales_error_estimate() {
     // they multiply differs, which is the point of instantiating both.
     assert_polynomial_oracle_and_error_scaling::<f64>(128.0, 1.0e4);
     assert_polynomial_oracle_and_error_scaling::<f32>(128.0, 1.0e4);
+}
+
+fn assert_quartic_defect_is_offset_invariant<T: FloatElement>(step: f64, relative_bound: f64) {
+    // Exact rational quadrature of t^4: the primary coefficient is 1/5,
+    // and the embedded coefficient is 53929/270000.
+    let exact = (71.0 / 270_000.0) * step.powi(5);
+    let h = T::from_f64(step);
+    let (_, [baseline]) = run(&FourthDegreeRate, h, T::from_f64(0.0));
+    for initial in [1.0, -1.0, 1000.0] {
+        let (_, [error]) = run(&FourthDegreeRate, h, T::from_f64(initial));
+        assert_eq!(error, baseline, "nonzero state offset changed the estimate");
+        assert!(
+            (error.to_f64() - exact).abs() <= exact * relative_bound,
+            "{} signed estimate {error:?} disagrees with rational reference {exact}",
+            type_name::<T>()
+        );
+    }
+}
+
+#[test]
+fn embedded_error_of_a_state_independent_rate_ignores_large_state_offsets() {
+    assert_quartic_defect_is_offset_invariant::<f64>(0.125, 1e-12);
+    assert_quartic_defect_is_offset_invariant::<f32>(0.125, 2e-4);
+    // F16 uses a larger step to keep the estimate resolvable. The finite
+    // sum of rounded stage terms remains conditioned by their cancellation.
+    assert_quartic_defect_is_offset_invariant::<eunomia::F16>(0.5, 0.15);
+}
+
+struct InitialImpulseRate<T>(T);
+
+impl<T: FloatElement> ExplicitSystem<T> for InitialImpulseRate<T> {
+    type Error = Infallible;
+
+    fn evaluate(
+        &self,
+        time: Instant<T>,
+        _state: &[T],
+        derivative: &mut [T],
+    ) -> Result<(), Infallible> {
+        derivative[0] = if *time.as_time().as_base() == T::ZERO {
+            self.0
+        } else {
+            T::ZERO
+        };
+        Ok(())
+    }
+}
+
+fn assert_initial_impulse_defect<T: FloatElement>(h: f64, slope: f64, relative_bound: f64) {
+    let start = Instant::new(Time::from_base(T::ZERO)).expect("finite start");
+    let step = StepSize::new(Time::from_base(T::from_f64(h))).expect("positive step");
+    let mut primary = [T::ZERO];
+    let mut defect = [T::ZERO];
+    let mut workspace = StepWorkspace::<T, 7>::new(1).expect("nonempty workspace");
+    let rate = InitialImpulseRate(T::from_f64(slope));
+    let report = step_embedded_into(
+        &rate,
+        DormandPrince,
+        start,
+        step,
+        &[T::ZERO],
+        EmbeddedOutputs::new(&mut primary, &mut defect),
+        &mut workspace,
+    )
+    .expect("finite stages");
+    let mut plain = [T::ZERO];
+    let plain_report = step_into(
+        &rate,
+        DormandPrince,
+        start,
+        step,
+        &[T::ZERO],
+        &mut plain,
+        &mut workspace,
+    )
+    .expect("finite stages");
+    assert_eq!(report, plain_report);
+    assert_eq!(primary[0].to_f64().to_bits(), plain[0].to_f64().to_bits());
+    // Only the stage at t=0 is nonzero; b0 - b_hat0 = 71/57600.
+    let exact = (h * slope) * (71.0 / 57_600.0);
+    let computed = defect[0].to_f64();
+    assert!(
+        (computed - exact).abs() <= exact * relative_bound,
+        "{} defect {computed} disagrees with {exact} for h={h}",
+        type_name::<T>()
+    );
+}
+
+#[test]
+fn dormand_prince_defect_weights_support_native_range_scaling() {
+    let weights = DormandPrince::B
+        .into_iter()
+        .zip(DormandPrince::B_EMBEDDED)
+        .map(|(b, b_embedded)| (b - b_embedded).abs());
+    assert!(
+        weights
+            .clone()
+            .filter(|w| *w > 0.0)
+            .all(|w| w > 1.0 / 1024.0)
+    );
+    assert!(weights.sum::<f64>() < 1.0);
+}
+
+#[test]
+fn embedded_error_preserves_range_for_subnormal_steps() {
+    assert_initial_impulse_defect::<eunomia::F16>(258.0 * 2.0_f64.powi(-24), 1024.0, 0.002);
+    assert_initial_impulse_defect::<f32>(258.0 * 2.0_f64.powi(-149), 2.0_f64.powi(120), 1e-7);
+    assert_initial_impulse_defect::<f64>(258.0 * f64::from_bits(1), 2.0_f64.powi(1000), 1e-13);
+}
+
+#[test]
+fn embedded_error_does_not_first_multiply_unweighted_step_and_slope() {
+    // 512 * 128 overflows binary16, but with b0 - b_hat0 the defect is ~81.
+    assert_initial_impulse_defect::<eunomia::F16>(512.0, 128.0, 0.001);
 }
 
 #[test]

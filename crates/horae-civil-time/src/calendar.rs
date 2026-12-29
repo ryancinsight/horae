@@ -64,6 +64,10 @@ impl CivilDate {
         (self.year, self.month, self.day)
     }
 
+    pub(crate) fn is_month_end(self) -> bool {
+        days_in_month(self.year, self.month) == Some(self.day)
+    }
+
     /// Return the signed day offset from 1970-01-01.
     #[must_use]
     pub fn unix_days(self) -> i64 {

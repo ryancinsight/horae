@@ -2,9 +2,9 @@
 
 #![expect(clippy::print_stdout, reason = "example stdout is the deliverable")]
 
-use aequitas::systems::si::quantities::Time;
+use aequitas::systems::si::quantities::{Dimensionless, Time};
 use horae::{
-    adaptive::AdaptiveController,
+    adaptive::{AdaptiveController, AdaptiveObservation, AdaptiveTolerances, StepScaleLimits},
     events::EventSchedule,
     integration::{StepWorkspace, step_into, tableau::Rk4},
     subcycling::SubcyclePlan,
@@ -53,8 +53,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mut workspace,
     )?;
 
-    let controller = AdaptiveController::new(1.0e-8, 1.0e-5, 0.9, 0.2, 5.0)?;
-    let adaptive = controller.assess::<4>(clipped.step(), 2.0e-7, next[0])?;
+    let controller = AdaptiveController::from_tolerances(
+        AdaptiveTolerances {
+            absolute: 1.0e-8,
+            relative: Dimensionless::from_base(1.0e-5),
+        },
+        StepScaleLimits {
+            safety: Dimensionless::from_base(0.9),
+            min: Dimensionless::from_base(0.2),
+            max: Dimensionless::from_base(5.0),
+        },
+    )?;
+    let adaptive = controller.assess::<4>(
+        clipped.step(),
+        AdaptiveObservation {
+            absolute_error: 2.0e-7,
+            reference_scale: next[0],
+        },
+    )?;
     let subcycles = SubcyclePlan::<4>::new()?;
     let fine_step = subcycles.child_step(clipped.step())?;
 

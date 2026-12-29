@@ -10,7 +10,7 @@ use core::convert::Infallible;
 
 use aequitas::systems::si::quantities::Time;
 use horae::{
-    integration::{BackwardEuler, ImplicitWorkspace, step_implicit_into},
+    integration::{BackwardEuler, ImplicitWorkspace, ResidualTolerance, step_implicit_into},
     system::{ExplicitSystem, ImplicitSystem},
     time::{Instant, StepSize},
 };
@@ -80,7 +80,7 @@ fn backward_euler_holds_robertson_invariants_at_five_orders_above_the_explicit_b
             &state,
             &mut output,
             &mut workspace,
-            1e-10,
+            ResidualTolerance::absolute(1e-10),
         )
         .expect("Newton converges at every stiff step");
         state = output;

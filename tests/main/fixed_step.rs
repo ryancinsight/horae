@@ -379,3 +379,148 @@ fn shape_and_system_errors_preserve_failure_context() {
     .expect_err("fixture always rejects evaluation");
     assert_eq!(system_error, StepError::System(EvaluationFailure));
 }
+
+fn assert_tiny_rk4<T: RealField>(h: T, rate: T, exact: T, tolerance: f64) {
+    let start = Instant::new(Time::from_base(T::from_f64(0.0))).expect("invariant: finite zero");
+    let step = StepSize::new(Time::from_base(h)).expect("invariant: positive finite duration");
+    let mut workspace = StepWorkspace::<T, 4>::new(1).expect("invariant: one-component workspace");
+    let mut output = [T::from_f64(0.0)];
+    let report = step_into(
+        &ConstantRate(rate),
+        Rk4,
+        start,
+        step,
+        &[T::from_f64(0.0)],
+        &mut output,
+        &mut workspace,
+    )
+    .expect("invariant: valid infallible step");
+    assert_eq!(*report.end().as_time().as_base(), h);
+    let relative_error = ((output[0] - exact) / exact).to_f64().abs();
+    assert!(
+        relative_error <= tolerance,
+        "expected {exact:?}, got {:?}",
+        output[0]
+    );
+}
+
+#[test]
+fn rk4_preserves_representable_increment_at_minimum_native_steps() {
+    assert_tiny_rk4(
+        f64::from_bits(1),
+        2.0_f64.powi(1022),
+        2.0_f64.powi(-52),
+        2.0 * f64::EPSILON,
+    );
+    assert_tiny_rk4(
+        f32::from_bits(1),
+        -2.0_f32.powi(126),
+        -2.0_f32.powi(-23),
+        2.0 * f64::from(f32::EPSILON),
+    );
+}
+
+struct MidpointStage {
+    seen: core::cell::Cell<u32>,
+}
+
+impl ExplicitSystem<f64> for MidpointStage {
+    type Error = Infallible;
+
+    fn evaluate(
+        &self,
+        time: Instant<f64>,
+        state: &[f64],
+        derivative: &mut [f64],
+    ) -> Result<(), Self::Error> {
+        let call = self.seen.get();
+        self.seen.set(call + 1);
+        assert_eq!(time.as_time().as_base().to_bits(), 0);
+        if call == 0 {
+            assert_eq!(state[0].to_bits(), 0);
+            derivative[0] = 2.0_f64.powi(1022);
+        } else {
+            assert_eq!(state[0].to_bits(), 2.0_f64.powi(-53).to_bits());
+            derivative[0] = -2.0_f64.powi(1022);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn midpoint_preserves_tiny_stage_state_independently_of_rounded_clock() {
+    let system = MidpointStage {
+        seen: core::cell::Cell::new(0),
+    };
+    let start = Instant::new(Time::from_base(0.0)).expect("invariant: finite zero");
+    let step = StepSize::new(Time::from_base(f64::from_bits(1)))
+        .expect("invariant: positive finite duration");
+    let mut workspace =
+        StepWorkspace::<f64, 2>::new(1).expect("invariant: one-component workspace");
+    let mut output = [0.0];
+    let _ = step_into(
+        &system,
+        Midpoint,
+        start,
+        step,
+        &[0.0],
+        &mut output,
+        &mut workspace,
+    )
+    .expect("invariant: valid infallible step");
+    assert_eq!(output[0].to_bits(), (-2.0_f64.powi(-52)).to_bits());
+    assert_eq!(system.seen.get(), 2);
+}
+
+#[test]
+fn rk4_preserves_subnormal_weights_of_a_normal_step() {
+    // The first and last weights make MIN_POSITIVE / 6 subnormal in binary32.
+    let h = f32::MIN_POSITIVE;
+    let slope = f32::MAX;
+    assert_tiny_rk4(h, slope, h * slope, 2.0 * f64::from(f32::EPSILON));
+}
+
+#[test]
+fn dormand_prince_tiny_step_with_maximum_slope_stays_finite() {
+    use horae::integration::{EmbeddedOutputs, step_embedded_into};
+
+    let h = f64::from_bits(1);
+    let exact = h * f64::MAX;
+    let start = Instant::new(Time::from_base(0.0)).expect("invariant: finite zero");
+    let step = StepSize::new(Time::from_base(h)).expect("invariant: positive finite duration");
+    let mut workspace =
+        StepWorkspace::<f64, 7>::new(1).expect("invariant: one-component workspace");
+    let mut output = [0.0];
+    let mut defect = [0.0];
+    let _ = step_embedded_into(
+        &ConstantRate(f64::MAX),
+        DormandPrince,
+        start,
+        step,
+        &[0.0],
+        EmbeddedOutputs::new(&mut output, &mut defect),
+        &mut workspace,
+    )
+    .expect("invariant: valid infallible step");
+    assert!((output[0] - exact).abs() <= 4.0 * f64::EPSILON * exact);
+    assert!(defect[0].abs() <= 4.0 * f64::EPSILON * exact);
+}
+
+#[test]
+fn sealed_tableau_weights_support_native_range_scaling() {
+    fn check<M: ExplicitTableau<N>, const N: usize>(_: M) {
+        assert!(
+            M::A.into_iter()
+                .flatten()
+                .chain(M::B)
+                .map(f64::abs)
+                .filter(|&weight| weight > 0.0)
+                .all(|weight| weight > 1.0 / 1024.0 && weight < 16.0)
+        );
+    }
+    // All fixed explicit methods are sealed; check each concrete member.
+    check(Euler);
+    check(Midpoint);
+    check(Rk4);
+    check(DormandPrince);
+}

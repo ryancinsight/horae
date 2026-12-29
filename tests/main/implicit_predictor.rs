@@ -17,7 +17,7 @@ use core::{cell::Cell, convert::Infallible};
 use aequitas::systems::si::quantities::Time;
 use eunomia::RealField;
 use horae::{
-    integration::{BackwardEuler, ImplicitWorkspace, step_implicit_into},
+    integration::{BackwardEuler, ImplicitWorkspace, ResidualTolerance, step_implicit_into},
     system::{ExplicitSystem, ImplicitSystem},
     time::{Instant, StepSize},
 };
@@ -141,7 +141,7 @@ fn verify_backward_euler_step<T: RealField, const N: usize>(
         &state,
         &mut output,
         &mut workspace,
-        tolerance,
+        ResidualTolerance::absolute(tolerance),
     )
     .expect("a linear system converges");
     drop(act);

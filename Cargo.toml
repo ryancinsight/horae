@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "horae-time"
-version = "0.4.0"
+version = "0.10.2"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
@@ -23,14 +23,18 @@ publish = true
 name = "horae"
 
 [dependencies]
-aequitas = { version = "0.5.0", default-features = false }
-eunomia = { version = "0.12.1", default-features = false }
+aequitas = { version = "0.14.4", default-features = false }
+eunomia = { version = "0.14.1", default-features = false }
 
 [dev-dependencies]
-mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", git = "https://github.com/ryancinsight/Mnemosyne", default-features = false }
-proptest = "1.11.0"
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
+mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", default-features = false }
+proptest = "1.12.0"
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
+
+[[bench]]
+name = "embedded_step"
+harness = false
 
 [features]
 default = ["std"]

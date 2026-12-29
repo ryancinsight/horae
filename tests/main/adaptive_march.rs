@@ -24,8 +24,10 @@ use std::{
 
 use aequitas::systems::si::quantities::Time;
 use eunomia::{F32, F64, NumericElement, RealField};
+
+use super::support::{build_controller, observation};
 use horae::{
-    adaptive::{AdaptiveController, StepDecision},
+    adaptive::StepDecision,
     integration::{EmbeddedOutputs, StepWorkspace, step_embedded_into, tableau::DormandPrince},
     system::ExplicitSystem,
     time::{Instant, StepSize},
@@ -69,8 +71,6 @@ const NORMALIZATION_EPSILONS: f64 = 3.0;
 /// Earliest start of the clipped final step. `END_TIME - t` is exact for
 /// `END_TIME / 2 <= t <= END_TIME` (Sterbenz), so the step ends on `END_TIME`.
 const CLIP_FLOOR: f64 = END_TIME / 2.0;
-/// Formal order of the Dormand--Prince primary result, as declared by the tableau.
-const ORDER: usize = 5;
 
 /// The per-scalar inputs of one march.
 #[derive(Clone, Copy)]
@@ -163,9 +163,11 @@ fn trial<T: RealField>(
 /// even if a defect stops time from advancing.
 ///
 /// A `Reject` has normalized error `e > 1`, so the suggested scale
-/// `min(max(safety / e^(1/6), minimum_scale), maximum_scale)` is below
-/// `safety`. Every attempted step is at most `END_TIME`, so `n`
-/// consecutive rejections leave a proposal below `safety^n * END_TIME`
+/// `min(max(safety / e^(1/6), minimum_scale), maximum_scale)` is at most
+/// `safety` for this fixture because its minimum is below safety. In
+/// general the real-arithmetic bound is `max(safety, minimum_scale)`.
+/// Every attempted step is at most `END_TIME`, so `n` consecutive
+/// rejections leave a proposal at most `safety^n * END_TIME`
 /// (up to a relative rounding of order `n * EPSILON`, far inside the slack of
 /// the strict inequality). A step below the smallest normal value is never
 /// rejected (hypothesis: its estimate is `O(h)` against the absolute
@@ -204,7 +206,7 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
     let absolute = T::from_f64(parameters.absolute_tolerance);
     let relative = T::from_f64(parameters.relative_tolerance);
     let safety = T::from_f64(SAFETY_FACTOR);
-    let controller = AdaptiveController::<T>::new(
+    let controller = build_controller(
         absolute,
         relative,
         safety,
@@ -262,7 +264,7 @@ fn march<T: RealField>(parameters: Parameters) -> March<T> {
         let (primary, error, end) = trial(time, step_value, state, &mut workspace);
         let step = StepSize::new(Time::from_base(step_value)).expect("invariant: positive step");
         let report = controller
-            .assess::<ORDER>(step, error[0], primary[0])
+            .assess_embedded(DormandPrince, step, observation(error[0], primary[0]))
             .expect("invariant: finite observation");
         // A controller that halves the normalized error (the quotient by twice
         // the tolerance) fails here, not at the deviation bound.

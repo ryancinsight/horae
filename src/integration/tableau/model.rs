@@ -16,10 +16,9 @@ pub trait ExplicitTableau<const STAGES: usize>: private::Sealed {
 
 /// Embedded lower-order weights sharing an explicit Runge--Kutta tableau.
 ///
-/// [`ExplicitTableau::B`] is the primary result and
-/// [`Self::B_EMBEDDED`] produces the error-estimation result from the same
-/// stage derivatives. The difference between the two results is the local
-/// error estimate supplied by [`crate::integration::step_embedded_into`].
+/// [`ExplicitTableau::B`] and [`Self::B_EMBEDDED`] are the primary and
+/// lower-order weights. Their difference weights the shared stage derivatives
+/// for the signed error estimate from [`crate::integration::step_embedded_into`].
 pub trait EmbeddedExplicitTableau<const STAGES: usize>: ExplicitTableau<STAGES> {
     /// Formal order of the embedded result.
     const EMBEDDED_ORDER: usize;
