@@ -2,100 +2,6 @@
 
 All notable changes to Horae are documented in this file.
 
-## [0.9.0] - Unreleased
-
-### Breaking
-
-- [major] Select Aequitas 0.12 for public time and dimensionless quantities,
-  with Eunomia 0.13.6 for scalar traits. Consumers must select the matching
-  nominal quantity identity; no numeric conversion bridge is introduced.
-  The civil-time test-only dependency follows the same Aequitas line.
-
-### Fixed
-
-- Preserve representable stage and output increments for binary32 and
-  binary64 explicit Runge–Kutta steps whose weighted durations underflow.
-  Stage clocks and reduced-precision formats are unchanged.
-- Preserve representable stage states of explicit Runge–Kutta steps so long
-  that a tableau weight carries `step * weight` out of the scalar's range.
-  Dormand–Prince stage five turned such a step into NaN. Every step whose
-  weighted durations are finite keeps its result bit for bit
-  ([#185](https://github.com/ryancinsight/horae/issues/185)).
-- `EventSchedule::clip_step` returns the proposed step unchanged when the
-  proposed endpoint rounds onto the event. It returned the difference of the
-  two instants, a different duration, with `was_shortened() == false`
-  ([#186](https://github.com/ryancinsight/horae/issues/186)).
-
-### Changed
-
-- `step_into` and `step_embedded_into` have less overhead, with every result
-  unchanged bit for bit. An embedded Dormand–Prince step takes about half its
-  former time for one to three variables and about two thirds for longer
-  states on a target without a hardware fused multiply-add. RK4 gains with and
-  without one. The step code for one, two and three variables is compiled
-  separately, so binaries grow. The benchmark `embedded_step` compares the
-  steps with hand-written loops.
-
-## [0.8.0] - 2026-12-17
-
-### Breaking
-
-- [major] `AdaptiveController::assess` takes an `AdaptiveObservation`
-  (`absolute_error`, `reference_scale`) instead of two positional scalars.
-  Build a controller with `from_tolerances(AdaptiveTolerances, StepScaleLimits)`.
-  The relative tolerance, safety factor, and scale limits are
-  `aequitas::systems::si::quantities::Dimensionless<T>`. The absolute
-  tolerance and both observation fields stay in the caller-owned state's
-  units: the state slice mixes component units, so they are not a single
-  `Quantity<T, D>`. Positional `AdaptiveController::new` still compiles and
-  is deprecated.
-- [major] `step_implicit_into` takes `ResidualTolerance<T>`, the absolute
-  Newton residual in state units. Pass `ResidualTolerance::absolute(value)`.
-
-### Changed
-
-- [patch] horae-civil-time clock decomposition uses named integer counts
-  (seconds per minute, hour, and day; nanoseconds per second, millisecond,
-  and microsecond). Parsing, formatting, and the represented timestamps are
-  unchanged. `UtcTimestamp` still stores a raw Unix second and a raw
-  nanosecond count until aequitas has an epoch-relative instant and a
-  `Nanosecond` unit
-  ([aequitas#248](https://github.com/ryancinsight/aequitas/issues/248)).
-  The package version stays 0.1.0.
-
-## [0.7.0] - 2026-12-16
-
-### Breaking
-
-- [major] Adaptive controllers now reject a minimum scale of one. Choose a
-  representable value strictly between zero and one. A rejected step that
-  rounds back to its input now returns `AdaptiveError::NoRetryProgress`.
-- [major] `Instant::advance` returns `TimeError::NoProgress` when a positive
-  step cannot advance the represented clock. Explicit, embedded and implicit
-  steppers return the error before evaluating the system or writing outputs.
-  Event clipping propagates the same error. Use a closer time origin or a
-  wider scalar before retrying at that instant.
-
-## [0.6.0] - 2026-12-14
-
-### Breaking
-
-- [major] Use Aequitas 0.11 for all public time quantities, and Eunomia 0.13
-  for scalar traits. Callers must adopt the same Aequitas and Eunomia
-  versions when passing typed time; keeping Aequitas 0.8 or Eunomia 0.12
-  alongside them does not make the Rust types interchangeable. Horae's own
-  source, numerics and tests are unchanged by the move. The test-only
-  Mnemosyne dependency moves to 0.11.
-
-## [0.5.0] - 2026-12-11
-
-### Breaking
-
-- [major] Use Aequitas 0.8 for all public time quantities, and Eunomia 0.12.2
-  for scalar traits. Callers must adopt the same Aequitas version when passing
-  typed time; keeping Aequitas 0.5 alongside it does not make the two Rust
-  types interchangeable.
-
 ## [0.4.0] - 2026-11-20
 
 ### Breaking
@@ -113,11 +19,6 @@ All notable changes to Horae are documented in this file.
 ## Unreleased
 
 ### Added
-
-- [minor] Add a checked, fixed-step source clock for prescribed staggered
-  updates. Each kick and drift receives its collocated midpoint and the
-  same original typed step width; forcing remains outside reversible
-  Verlet and Yoshida composition.
 
 - [minor] Add horae-civil-time 0.1.0 for Gregorian date validation, UTC
   timestamps, and RFC 3339 records. The new package offers independent clock

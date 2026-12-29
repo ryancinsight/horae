@@ -50,8 +50,7 @@ where
         self.scale
     }
 
-    /// Validated step suggested for the next trial. On [`StepDecision::Reject`]
-    /// this is strictly smaller than the assessed step.
+    /// Validated step suggested for the next trial.
     #[must_use]
     pub const fn suggested_step(&self) -> StepSize<T> {
         self.suggested_step

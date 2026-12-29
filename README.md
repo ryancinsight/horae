@@ -3,7 +3,7 @@
 [![CI](https://github.com/ryancinsight/horae/actions/workflows/ci.yml/badge.svg)](https://github.com/ryancinsight/horae/actions/workflows/ci.yml)
 
 Horae is the Atlas time-integration policy and orchestration foundation. It
-owns typed simulation time, explicit Runge--Kutta and partitioned stepping, adaptive
+owns typed simulation time, explicit Runge--Kutta stepping, adaptive
 accept/reject policy, event-boundary clipping, and compile-time subcycle ratios.
 The name refers to the Horae, the Greek personifications of ordered time.
 
@@ -40,8 +40,6 @@ Horae owns:
 - a borrowed-slice `ExplicitSystem<T>` seam with an associated error;
 - const-generic explicit tableaus, including the Dormand--Prince 5(4)
   embedded pair, and one backend-neutral stepping recurrence;
-- allocation-free staggered kick–drift, synchronized Verlet and reversible
-  Yoshida-4; prescribed times are checked by a fixed-step staggered clock;
 - reusable stage workspaces;
 - error-based adaptive decisions and reports;
 - borrowed, sorted event schedules with no-overstep clipping and authoritative
@@ -51,7 +49,7 @@ Horae owns:
 Horae does not own equations, spatial discretization, stability or CFL
 criteria, nonlinear or implicit solvers, coupling invocation, arrays, task
 scheduling, or device execution. Consumers supply equations through
-`ExplicitSystem` or the partitioned system interfaces; Aequitas owns units, Eunomia owns scalar law, Leto owns CPU
+`ExplicitSystem`; Aequitas owns units, Eunomia owns scalar law, Leto owns CPU
 arrays, and Hephaestus owns GPU execution.
 
 Downstream domain and coupling packages retain their equations, stability

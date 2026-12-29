@@ -1,0 +1,19 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logallrefupdates = true
+	ignorecase = true
+	precomposeunicode = true
+	worktree = ../../../../repos/horae
+[remote "origin"]
+	url = https://github.com/ryancinsight/horae
+	fetch = +refs/heads/*:refs/remotes/origin/*
+[branch "main"]
+	remote = origin
+	merge = refs/heads/main
+[extensions]
+	worktreeConfig = true
+[branch "fix/horae-issues-162-165"]
+	remote = origin
+	merge = refs/heads/main

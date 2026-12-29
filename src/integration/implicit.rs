@@ -8,7 +8,7 @@ use eunomia::{NumericElement, RealField};
 use crate::system::ImplicitSystem;
 use crate::time::{Instant, StepSize, TimeError};
 
-use super::{ResidualTolerance, SliceRole, StepReport, WorkspaceError, error::ensure_dimension};
+use super::{SliceRole, StepReport, WorkspaceError, error::ensure_dimension};
 
 /// Bound on the Newton corrections of one step before it is declared
 /// non-convergent.
@@ -194,10 +194,8 @@ where
 ///
 /// # Acceptance rule
 ///
-/// `tolerance` is a [`ResidualTolerance`] whose absolute
-/// bound is in state units, and an iterate is
-/// accepted only after at least one Newton correction. A dimensionless ratio
-/// does not type-check as that bound. The predictor seeds
+/// `tolerance` bounds the absolute residual in state units, and an iterate is
+/// accepted only after at least one Newton correction. The predictor seeds
 /// the iteration and is never itself the result. For `y' = λy` with
 /// `z = hλ` the predictor is `(1 + z)·y_n` and its residual is
 /// `g = −z²·y_n`: an absolute quantity that vanishes with `y_n` however far
@@ -273,9 +271,8 @@ where
 ///
 /// Returns [`ImplicitStepError::DimensionMismatch`] when the output or
 /// workspace disagrees with the state, [`ImplicitStepError::Time`] when the end
-/// instant is non-finite or does not advance, [`ImplicitStepError::System`]
-/// when the system rejects an evaluation or Jacobian, and
-/// [`ImplicitStepError::Solve`] when Newton
+/// instant is not finite, [`ImplicitStepError::System`] when the system rejects
+/// an evaluation or Jacobian, and [`ImplicitStepError::Solve`] when Newton
 /// encounters a nonfinite residual, does not converge, or the Newton matrix
 /// is singular. A step that spends its whole correction budget evaluates the
 /// system once more after the last correction; a failure there yields
@@ -292,7 +289,7 @@ pub fn step_implicit_into<T, Method, System>(
     state: &[T],
     output: &mut [T],
     workspace: &mut ImplicitWorkspace<T>,
-    tolerance: ResidualTolerance<T>,
+    tolerance: T,
 ) -> Result<StepReport<T>, ImplicitStepError<System::Error>>
 where
     T: RealField,
@@ -305,7 +302,6 @@ where
 
     let end = start.advance(step).map_err(ImplicitStepError::Time)?;
     let h = *step.as_time().as_base();
-    let tolerance = tolerance.into_absolute();
 
     // Predictor: the explicit-Euler point, y = y_n + h·f(t_n, y_n).
     system

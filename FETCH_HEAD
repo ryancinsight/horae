@@ -1,0 +1,17 @@
+d2ae285bc8dd7383ef90a331ed093ac733edf248		branch 'main' of https://github.com/ryancinsight/horae
+d08a753e79b219d8ec305772d0728ca82aafe92b	not-for-merge	branch 'build/provider-cohort' of https://github.com/ryancinsight/horae
+8196320b6aba90d860b4e580fb0bb31412867980	not-for-merge	branch 'codex/astrape-partitioned-stepper' of https://github.com/ryancinsight/horae
+46e523589e1c0eb5d1d8b81269cd38756bbf20ba	not-for-merge	branch 'docs/horae-book-stability-claims' of https://github.com/ryancinsight/horae
+6f4432ba651933a641c7f139fcde37bc63ef5a2e	not-for-merge	branch 'docs/horae-exit-checks-ladder' of https://github.com/ryancinsight/horae
+0a91ad5f69a18ba952a9bc8d1a0f4f5c7ee999b7	not-for-merge	branch 'docs/horae-ladder-rewrite' of https://github.com/ryancinsight/horae
+188b1d30036d9f55a1539f65bd98525aab49cfbf	not-for-merge	branch 'docs/horae-provider-pin-item' of https://github.com/ryancinsight/horae
+f79165c53332a89b557155c7778c9b4f63340ea0	not-for-merge	branch 'fix/horae-implicit-predictor' of https://github.com/ryancinsight/horae
+42a8326d8ed2994882f3e9c91bd9d74023894ee1	not-for-merge	branch 'fix/implicit-nonfinite-private' of https://github.com/ryancinsight/horae
+fe642ae34085bb44c94f964c4563381cfaaefca3	not-for-merge	branch 'fix/subcycle-reciprocal' of https://github.com/ryancinsight/horae
+bc52f7d7c42fdd76c5a1396b5dd2376ec1c05728	not-for-merge	branch 'fix/time-progress-private' of https://github.com/ryancinsight/horae
+31355d64a513b785f9768716d0c801ea31000927	not-for-merge	branch 'qualify/174-local' of https://github.com/ryancinsight/horae
+98be32f8e23e10c44b565c955ee67f8571e06c33	not-for-merge	branch 'qualify/174-retry' of https://github.com/ryancinsight/horae
+8d2d70a85c7155bdf8e61adda9d4256f14ffbd1b	not-for-merge	branch 'release/aequitas-0.4' of https://github.com/ryancinsight/horae
+ea2bd8527180a076f41d04ea6d0ec7b3bd17cdf8	not-for-merge	branch 'release/aequitas-0.5' of https://github.com/ryancinsight/horae
+d08a753e79b219d8ec305772d0728ca82aafe92b	not-for-merge	branch 'rescue/horae-horae-provider-cohort-build-deps-final-cohort-lock' of https://github.com/ryancinsight/horae
+7abd04454866df6ee610e449775e0072f5f628a9	not-for-merge	branch 'rescue/horae-main-build-provider-cohort' of https://github.com/ryancinsight/horae
