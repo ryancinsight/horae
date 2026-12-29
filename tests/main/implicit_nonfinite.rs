@@ -6,8 +6,7 @@ use aequitas::systems::si::quantities::Time;
 use eunomia::RealField;
 use horae::{
     integration::{
-        BackwardEuler, ImplicitStepError, ImplicitWorkspace, ResidualTolerance, SolveError,
-        step_implicit_into,
+        BackwardEuler, ImplicitStepError, ImplicitWorkspace, SolveError, step_implicit_into,
     },
     system::{ExplicitSystem, ImplicitSystem},
     time::{Instant, StepSize},
@@ -88,7 +87,7 @@ fn verify_finite_overflow<T: RealField>(maximum: T) {
         &[maximum],
         &mut output,
         &mut workspace,
-        ResidualTolerance::absolute(T::from_f64(1e-8)),
+        T::from_f64(1e-8),
     );
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
@@ -135,7 +134,7 @@ fn verify_mixed_components<T: RealField>() {
                 &state,
                 &mut output,
                 &mut workspace,
-                ResidualTolerance::absolute(T::EPSILON),
+                T::EPSILON,
             );
             drop(act);
             let _assert = tracing::info_span!("assert").entered();
@@ -214,7 +213,7 @@ fn verify_matrix_overflow<T: RealField>(maximum: T, smallest: T) {
         &[smallest, T::ZERO],
         &mut output,
         &mut workspace,
-        ResidualTolerance::absolute(T::EPSILON),
+        T::EPSILON,
     );
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
@@ -260,7 +259,7 @@ fn verify_reuse<T: RealField>() {
         &[T::NAN, T::ZERO],
         &mut output,
         &mut workspace,
-        ResidualTolerance::absolute(T::EPSILON),
+        T::EPSILON,
     );
     let accepted = step_implicit_into(
         &system,
@@ -270,7 +269,7 @@ fn verify_reuse<T: RealField>() {
         &[four, eight],
         &mut output,
         &mut workspace,
-        ResidualTolerance::absolute(T::EPSILON),
+        T::EPSILON,
     );
     drop(act);
     let _assert = tracing::info_span!("assert").entered();

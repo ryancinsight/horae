@@ -1,14 +1,9 @@
-//! Allocation-free autonomous and prescribed-time partitioned integration.
+//! Allocation-free autonomous partitioned time integration.
 
 use aequitas::systems::si::quantities::Time;
 use eunomia::FloatElement;
 
 use crate::time::{Instant, StepSize};
-
-mod clock_projection;
-mod prescribed;
-use clock_projection::{project_affine, project_time};
-pub use prescribed::PrescribedStaggeredSystem;
 
 /// An autonomous partitioned system; each subflow holds the other field fixed.
 /// A failed stage may leave partially advanced state: restore before retrying.
@@ -59,78 +54,38 @@ pub trait ReversiblePartitionedSystem<T: FloatElement>: PartitionedSystem<T> {}
 /// One window of a fixed-step kick-drift clock.
 ///
 /// Prescribed dual forcing is sampled at `primal_before`; prescribed primal
-/// forcing is sampled at `dual_after`. Use [`Self::advance_prescribed`] to pass
-/// these times and the clock's step together. The field owner decides how to
-/// integrate the forcing; Horae never samples a source itself.
+/// forcing is sampled at `dual_after`. The field owner decides how to
+/// integrate those terms. Horae does not sample sources or split their action.
 /// Advance with [`Self::next_window`] to carry the output timestamps into the next
 /// window. Re-anchoring from a rounded output would change the stored dual time.
-/// A fused affine projection in the scalar's accumulator keeps cancellation
-/// before rounding; each timestamp is then converted to the clock's scalar.
-/// For reduced formats the discarded residual is checked at clock midpoints
-/// between finite values and at the overflow threshold. Unclear residual
-/// direction is refused instead of guessing.
-///
-/// Timestamps cannot be modified independently of the clock.
-///
-/// ```compile_fail,E0616
-/// use aequitas::systems::si::quantities::Time;
-/// use horae::{integration::partitioned::StaggeredTimes, time::{Instant, StepSize}};
-/// let epoch = Instant::new(Time::from_base(0.0_f64)).unwrap();
-/// let step = StepSize::new(Time::from_base(1.0_f64)).unwrap();
-/// let mut clock = StaggeredTimes::new(epoch, step).unwrap();
-/// clock.dual_after = Instant::new(Time::from_base(0.25_f64)).unwrap();
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StaggeredTimes<T = f64> {
-    primal_before: Instant<T>,
-    dual_before: Instant<T>,
-    dual_after: Instant<T>,
-    primal_after: Instant<T>,
+    /// Time of the input primal and the center of the kick.
+    pub primal_before: Instant<T>,
+    /// Time of the input dual.
+    pub dual_before: Instant<T>,
+    /// Time of the output dual and the center of the drift.
+    pub dual_after: Instant<T>,
+    /// Time of the output primal.
+    pub primal_after: Instant<T>,
     epoch: Instant<T>,
     step: StepSize<T>,
     index: usize,
 }
 
 impl<T: FloatElement> StaggeredTimes<T> {
-    /// Time of the input primal and the center of the kick.
-    #[must_use]
-    pub const fn primal_before(&self) -> Instant<T> {
-        self.primal_before
-    }
-
-    /// Time of the input dual.
-    #[must_use]
-    pub const fn dual_before(&self) -> Instant<T> {
-        self.dual_before
-    }
-
-    /// Time of the output dual and the center of the drift.
-    #[must_use]
-    pub const fn dual_after(&self) -> Instant<T> {
-        self.dual_after
-    }
-
-    /// Time of the output primal.
-    #[must_use]
-    pub const fn primal_after(&self) -> Instant<T> {
-        self.primal_after
-    }
-
     /// Form the times for a fixed step at an integer-time primal instant.
     ///
     /// # Errors
-    /// Rejects nonfinite or collapsed stage times, finite-only saturation,
-    /// and a half-step that is not exactly representable in the chosen scalar.
+    /// Rejects nonfinite or collapsed stage times and a half-step that is not
+    /// exactly representable in the chosen scalar.
     pub fn new(
         primal_before: Instant<T>,
         step: StepSize<T>,
     ) -> Result<Self, CompositionError<core::convert::Infallible>> {
-        exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
-        let dual_before = project_affine(
-            primal_before,
-            *step.as_time().as_base(),
-            T::Accumulator::from_f64(-0.5),
-        )?;
+        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
+        let dual_before = Instant::new(primal_before.into_time() - half)
+            .map_err(|_| CompositionError::InvalidSubstep)?;
         Self::from_carried(primal_before, step, 0, primal_before, dual_before)
     }
 
@@ -139,10 +94,7 @@ impl<T: FloatElement> StaggeredTimes<T> {
     /// rounded its previous timestamp.
     ///
     /// # Errors
-    /// Rejects exhausted step indices, nonfinite or collapsed times,
-    /// finite-only saturation, and a half-index no longer distinguishable in
-    /// the scalar accumulator. An ambiguous reduced-precision residual is
-    /// also rejected when it could determine the rounded result.
+    /// Rejects exhausted step indices, nonfinite times and time collapse.
     pub fn next_window(self) -> Result<Self, CompositionError<core::convert::Infallible>> {
         let index = self
             .index
@@ -167,11 +119,15 @@ impl<T: FloatElement> StaggeredTimes<T> {
         let after = index
             .checked_add(1)
             .ok_or(CompositionError::InvalidSubstep)?;
+        let half = exact_half(step).ok_or(CompositionError::InvalidSubstep)?;
         let duration = *step.as_time().as_base();
+        let at = |offset| {
+            Instant::new(epoch.into_time() + offset).map_err(|_| CompositionError::InvalidSubstep)
+        };
         // Project future times from the original epoch, never from a previously
         // rounded timestamp. Observations of one stored sample are carried.
-        let dual_after = project_time(epoch, duration, index, true)?;
-        let primal_after = project_time(epoch, duration, after, false)?;
+        let dual_after = at(Time::from_base(duration * T::from_count(index)) + half)?;
+        let primal_after = at(Time::from_base(duration * T::from_count(after)))?;
         if !(dual_before < primal_before && primal_before < dual_after && dual_after < primal_after)
         {
             return Err(CompositionError::InvalidSubstep);
@@ -341,15 +297,6 @@ mod tests {
     use super::*;
     use core::{convert::Infallible, f64::consts::TAU};
 
-    fn test_trace() -> tracing::subscriber::DefaultGuard {
-        tracing::subscriber::set_default(
-            tracing_subscriber::fmt()
-                .with_test_writer()
-                .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
-                .finish(),
-        )
-    }
-
     struct Oscillator;
     impl PartitionedSystem<f64> for Oscillator {
         type Primal = f64;
@@ -382,27 +329,16 @@ mod tests {
 
     #[test]
     fn analytic_oscillator_convergence() {
-        let _trace = test_trace();
-        let [coarse, fine] = tracing::info_span!("arrange").in_scope(|| [100, 200]);
-        let (second, fourth) = tracing::info_span!("act").in_scope(|| {
-            (
-                one_period(coarse, false) / one_period(fine, false),
-                one_period(coarse, true) / one_period(fine, true),
-            )
-        });
-        let _assert = tracing::info_span!("assert").entered();
+        let second = one_period(100, false) / one_period(200, false);
+        let fourth = one_period(100, true) / one_period(200, true);
         assert!((3.9..4.1).contains(&second), "{second}");
         assert!((15.8..16.2).contains(&fourth), "{fourth}");
     }
 
     #[test]
     fn long_duration_energy_and_reversal() {
-        let _trace = test_trace();
-        let arrange = tracing::info_span!("arrange").entered();
         let h = StepSize::new(Time::from_base(0.03)).expect("positive step");
         let (mut q, mut p) = (1.0, 0.0);
-        drop(arrange);
-        let act = tracing::info_span!("act").entered();
         for _ in 0..1_000_000 {
             yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
             assert!((q * q + p * p - 1.0).abs() < 1.0e-7);
@@ -411,23 +347,15 @@ mod tests {
         yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
         p = -p;
         yoshida4_step(&mut Oscillator, &mut q, &mut p, h).expect("valid composition");
-        drop(act);
-        let _assert = tracing::info_span!("assert").entered();
         assert!((q - q0).abs() < 1.0e-14);
         assert!((p + p0).abs() < 1.0e-14);
     }
 
     #[test]
     fn staggered_uses_one_full_kick_then_drift() {
-        let _trace = test_trace();
-        let arrange = tracing::info_span!("arrange").entered();
         let h = StepSize::new(Time::from_base(0.5)).expect("positive step");
         let (mut q, mut p) = (2.0, 1.0);
-        drop(arrange);
-        let act = tracing::info_span!("act").entered();
         staggered_step(&mut Oscillator, &mut q, &mut p, h).expect("infallible");
-        drop(act);
-        let _assert = tracing::info_span!("assert").entered();
         assert!(p.abs() < f64::EPSILON);
         assert!((q - 2.0).abs() < f64::EPSILON);
     }
