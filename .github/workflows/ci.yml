@@ -128,7 +128,7 @@ jobs:
           [dependencies]
           horae = { package = "horae-time", path = "$PWD", default-features = false }
           aequitas = { version = "=0.14.4", default-features = false }
-          eunomia = { version = "=0.14.1", default-features = false }
+          eunomia = { version = "=0.14.3", default-features = false }
           EOF
           cargo generate-lockfile --manifest-path "$consumer/Cargo.toml"
           cargo tree --locked --manifest-path "$consumer/Cargo.toml" -d
