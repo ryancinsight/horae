@@ -4,6 +4,7 @@
 use core::convert::Infallible;
 
 use aequitas::systems::si::quantities::Time;
+use eunomia::{Tol, assert_close};
 use horae::{
     integration::{BackwardEuler, ImplicitWorkspace, ResidualTolerance, step_implicit_into},
     system::{ExplicitSystem, ImplicitSystem},
@@ -71,7 +72,7 @@ fn backward_euler_recovers_linear_decay_closed_form() {
     .expect("linear system converges in one Newton iteration");
 
     // y_1 = 1 / (1 + 0.5) = 2/3.
-    assert_close(output[0], 2.0 / 3.0);
+    assert_close!(output[0], 2.0 / 3.0, Tol::eps_scaled(8.0));
     // A constant Jacobian solves in exactly one Newton iteration: one
     // predictor evaluation plus one residual evaluation.
     // A constant Jacobian converges after the predictor and two residual checks:
@@ -104,19 +105,11 @@ fn backward_euler_solves_a_diagonal_two_component_system() {
     .expect("decoupled linear system converges");
 
     // y_1 = 1/(1+0.5) and y_2 = 1/(1+1.0).
-    assert_close(output[0], 2.0 / 3.0);
-    assert_close(output[1], 0.5);
+    assert_close!(output[0], 2.0 / 3.0, Tol::eps_scaled(8.0));
+    assert_close!(output[1], 0.5, Tol::eps_scaled(8.0));
     // A constant Jacobian converges after the predictor and two residual checks:
     // the second check sees the exact solution and stops before solving.
     assert_eq!(report.evaluations(), 3);
-}
-
-fn assert_close(actual: f64, expected: f64) {
-    let tolerance = 8.0 * f64::EPSILON * expected.abs().max(actual.abs()).max(1.0);
-    assert!(
-        (actual - expected).abs() <= tolerance,
-        "actual {actual} vs expected {expected}"
-    );
 }
 
 #[test]
@@ -147,8 +140,8 @@ fn backward_euler_stays_bounded_on_a_stiff_two_scale_system() {
     .expect("A-stable step converges");
 
     // Slow component decays gently; the fast component is damped, not flipped.
-    assert_close(output[0], 1.0 / 1.01);
-    assert_close(output[1], 1.0 / 11.0);
+    assert_close!(output[0], 1.0 / 1.01, Tol::eps_scaled(8.0));
+    assert_close!(output[1], 1.0 / 11.0, Tol::eps_scaled(8.0));
     assert!(
         output[1] > 0.0,
         "fast component went negative: {}",

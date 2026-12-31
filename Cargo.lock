@@ -159,9 +159,9 @@ dependencies = [
 
 [[package]]
 name = "eunomia"
-version = "0.14.1"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "620c451f2d519bc3fe36957d1dd0f94ddf2e65bf08dd4ede4bc99406bbe5e21e"
+checksum = "4450ce466b9c619c3fed31a250e873599da48ab9f2f5b6cafa700afd42a2dc4f"
 dependencies = [
  "libm",
 ]
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "horae-time"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "aequitas",
  "eunomia",
