@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "horae-time"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
@@ -24,7 +24,7 @@ name = "horae"
 
 [dependencies]
 aequitas = { version = "0.14.4", default-features = false }
-eunomia = { version = "0.14.1", default-features = false }
+eunomia = { version = "0.14.3", default-features = false }
 
 [dev-dependencies]
 mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", default-features = false }
