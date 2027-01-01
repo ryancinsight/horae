@@ -1,5 +1,21 @@
 # Horae ownership gap audit
 
+## #198 [patch] Workspace ownership
+
+At `52ae5c8`, disabling default features still selected hosted Memory
+0.18.0-alpha.5. The `aarch64-unknown-none` build failed with E0463 in Melinoe.
+[Mnemosyne ADR 0016](https://github.com/ryancinsight/Mnemosyne/issues/474)
+binds fixed regions to the application allocator on `target_os = "none"`.
+The no-default ARM graph contains Core 0.10.0-alpha.1 without hosted Memory.
+A separate consumer linked the staged packages with `linked_list_allocator`
+for ARM. This checks linkage only. Hardware execution remains unverified.
+
+Hosted builds use Memory 0.18.0-alpha.6 with or without default features.
+The hosted tests compare stage, state, residual and Jacobian allocations
+with their expected sizes and release addresses. They reject unrepresentable
+byte extents before allocation.
+Repeat the staged checks against published packages before release.
+
 ## Incremental release baseline
 
 The reconciled tree includes [the published source](https://github.com/ryancinsight/horae/commit/ea2bd8527180a076f41d04ea6d0ec7b3bd17cdf8) and the default-branch planning history. Each archive’s embedded source revision equals `ea2bd8527180a076f41d04ea6d0ec7b3bd17cdf8`. Each checksum below matches its non-yanked registry entry. Compared file counts cover package-authored files, including the original manifest. Cargo-generated metadata, normalized manifests and generated package lockfiles are excluded from the byte count.

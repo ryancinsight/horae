@@ -1,5 +1,11 @@
 # Horae checklist
 
+## Target 0.10.4 [patch]
+
+- [x] [patch] Check hosted allocation and release with Memory 0.18.0-alpha.6 under System, including minimal features.
+- [x] [patch] Build the no-default library for `aarch64-unknown-none` with Core 0.10.0-alpha.1 and link a staged consumer with an application heap.
+- [ ] [patch] Repeat with the published crates.io graph before publishing.
+
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 

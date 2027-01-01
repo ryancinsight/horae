@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "horae-time"
-version = "0.10.3"
+version = "0.10.4"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
@@ -22,12 +22,17 @@ publish = true
 # the same in source, doctests, book samples, and consumers.
 name = "horae"
 
+[target.'cfg(target_os = "none")'.dependencies]
+mnemosyne-core = { package = "mnemosyne-memory-core", version = "=0.10.0-alpha.1", default-features = false }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+mnemosyne = { package = "mnemosyne-memory", version = "=0.18.0-alpha.6", default-features = false }
+
 [dependencies]
 aequitas = { version = "0.14.4", default-features = false }
 eunomia = { version = "0.14.3", default-features = false }
 
 [dev-dependencies]
-mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", default-features = false }
 proptest = "1.12.0"
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }

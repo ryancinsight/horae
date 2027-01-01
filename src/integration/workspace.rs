@@ -1,4 +1,4 @@
-use alloc::{boxed::Box, vec};
+use crate::RegionSlice;
 
 use eunomia::{FloatElement, NumericElement};
 
@@ -48,8 +48,8 @@ where
 /// the tableau coefficients are converted once into the workspace rather than
 /// on every step.
 pub struct StepWorkspace<T, const STAGES: usize> {
-    pub(crate) derivatives: Box<[T]>,
-    pub(crate) stage_state: Box<[T]>,
+    pub(crate) derivatives: RegionSlice<T>,
+    pub(crate) stage_state: RegionSlice<T>,
     pub(crate) coefficients: TableauCoefficients<T, STAGES>,
     pub(crate) error_weights: [T; STAGES],
     coefficients_ready: bool,
@@ -68,7 +68,7 @@ where
     /// Returns [`WorkspaceError::ZeroDimension`] or
     /// [`WorkspaceError::ZeroStages`] for empty structural dimensions, and
     /// [`WorkspaceError::CapacityOverflow`] when the flattened stage capacity
-    /// cannot be represented by `usize`.
+    /// or its byte layout is unrepresentable.
     pub fn new(dimension: usize) -> Result<Self, WorkspaceError> {
         if dimension == 0 {
             return Err(WorkspaceError::ZeroDimension);
@@ -79,9 +79,11 @@ where
         let stage_capacity = dimension
             .checked_mul(STAGES)
             .ok_or(WorkspaceError::CapacityOverflow)?;
+        core::alloc::Layout::array::<T>(stage_capacity)
+            .map_err(|_| WorkspaceError::CapacityOverflow)?;
         Ok(Self {
-            derivatives: vec![<T as NumericElement>::ZERO; stage_capacity].into_boxed_slice(),
-            stage_state: vec![<T as NumericElement>::ZERO; dimension].into_boxed_slice(),
+            derivatives: RegionSlice::from_fn(stage_capacity, |_| <T as NumericElement>::ZERO),
+            stage_state: RegionSlice::from_fn(dimension, |_| <T as NumericElement>::ZERO),
             coefficients: TableauCoefficients {
                 a: [[<T as NumericElement>::ZERO; STAGES]; STAGES],
                 b: [<T as NumericElement>::ZERO; STAGES],
