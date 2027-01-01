@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- [patch] Use Mnemosyne Core with the application allocator on bare metal
+  and Mnemosyne Memory on hosted targets, including minimal feature builds.
 - [patch] #198 StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation.
 
 All notable changes to Horae are documented in this file.

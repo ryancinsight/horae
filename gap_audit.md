@@ -2,7 +2,19 @@
 
 ## #198 [patch] Workspace ownership
 
-The System counting tests did not distinguish provider allocation from host allocation. Provider hooks recorded no allocations at baseline. StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation. Staged Memory 0.18.0-alpha.5 from Mnemosyne #478 passes default and minimal host suites. The no-default library build for aarch64-unknown-none fails with E0463 in Melinoe. Resolve Mnemosyne #474 before qualifying the public registry graph.
+At `52ae5c8`, disabling default features still selected hosted Memory
+0.18.0-alpha.5. The `aarch64-unknown-none` build failed with E0463 in Melinoe.
+[Mnemosyne ADR 0016](https://github.com/ryancinsight/Mnemosyne/issues/474)
+binds fixed regions to the application allocator on `target_os = "none"`.
+The no-default ARM graph contains Core 0.10.0-alpha.1 without hosted Memory.
+A separate consumer linked the staged packages with `linked_list_allocator`
+for ARM. This checks linkage only. Hardware execution remains unverified.
+
+Hosted builds use Memory 0.18.0-alpha.6 with or without default features.
+The hosted tests compare stage, state, residual and Jacobian allocations
+with their expected sizes and release addresses. They reject unrepresentable
+byte extents before allocation.
+Repeat the staged checks against published packages before release.
 
 ## Incremental release baseline
 

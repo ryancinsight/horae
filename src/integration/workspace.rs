@@ -1,4 +1,4 @@
-use mnemosyne::RegionSlice;
+use crate::RegionSlice;
 
 use eunomia::{FloatElement, NumericElement};
 

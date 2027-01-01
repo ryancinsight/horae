@@ -123,9 +123,11 @@ non-breaking.
 
 ## No_std and Portable
 
-Horae builds as `no_std + alloc` with `--no-default-features`. Only
-`StepWorkspace` construction allocates; all stepping and policy decisions are
-allocation-free. This suits embedded and real-time environments.
+Horae builds as `no_std + alloc` on `aarch64-unknown-none` with
+`--no-default-features`. Both explicit and implicit workspaces allocate at
+construction and reuse their buffers while stepping.
 
-The crate has no platform-specific code. Correctness relies only on Rust's
-type system and explicit invariants (finite times, positive steps).
+For bare-metal targets (`target_os = "none"`), disable default features.
+Mnemosyne Core uses the global allocator supplied by the application.
+Hosted targets use Mnemosyne Memory even with default features disabled.
+The library never installs a global allocator.

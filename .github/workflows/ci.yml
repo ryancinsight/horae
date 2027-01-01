@@ -49,6 +49,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b
         with:
           components: clippy, rustfmt
+          targets: aarch64-unknown-none
       - uses: taiki-e/install-action@ea4c0b50b0d394ee91c5bb68a6a295b0556feb8e
       # Shared-key rust-cache so the workspace build is warm across PRs instead
       # of rebuilding from scratch each time. One entry is written from main
@@ -103,6 +104,8 @@ jobs:
           rustup run "$toolchain" mdbook test docs/book -L target/booklibs
       - name: Feature check
         run: cargo check --workspace --locked --no-default-features
+      - name: Build the freestanding library
+        run: cargo build --locked --lib --no-default-features --target aarch64-unknown-none
       - name: Clippy
         run: cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
       - name: Native tests

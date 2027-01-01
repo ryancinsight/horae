@@ -156,10 +156,10 @@ zero-sized. `StepWorkspace<T, STAGES>` allocates at construction and repeated
 the selected `T: eunomia::FloatElement`; coefficient metadata is converted at
 the kernel boundary.
 
-The crate is `no_std + alloc` in both feature configurations. Its default
-`std` feature only propagates standard-library support to Aequitas and
-Eunomia; `--no-default-features` keeps the same numerical and orchestration
-contracts without a standard-library dependency.
+For bare-metal targets (`target_os = "none"`), disable default features.
+Mnemosyne Core uses the global allocator supplied by the application.
+Hosted targets use Mnemosyne Memory even with default features disabled.
+The library never installs a global allocator.
 
 The explicit recurrence follows the Butcher tableau formulation in
 Hairer, Nørsett, and Wanner,

@@ -2,10 +2,9 @@
 
 ## Target 0.10.4 [patch]
 
-- [x] Compare provider acquisition and release addresses under System.
-- [x] [patch] Verify host allocation and release with staged Memory 0.18.0-alpha.5.
-- [ ] [patch] Restore the no-default aarch64-unknown-none library build via Mnemosyne #474.
-- [ ] Verify the unpatched crates.io graph before publishing.
+- [x] [patch] Check hosted allocation and release with Memory 0.18.0-alpha.6 under System, including minimal features.
+- [x] [patch] Build the no-default library for `aarch64-unknown-none` with Core 0.10.0-alpha.1 and link a staged consumer with an application heap.
+- [ ] [patch] Repeat with the published crates.io graph before publishing.
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 

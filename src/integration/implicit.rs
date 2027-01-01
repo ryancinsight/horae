@@ -1,7 +1,7 @@
 //! Implicit one-step integration for stiff systems (ADR 0002).
 
+use crate::RegionSlice;
 use core::fmt;
-use mnemosyne::RegionSlice;
 
 use eunomia::{NumericElement, RealField};
 

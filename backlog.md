@@ -1,6 +1,6 @@
 # Horae backlog
 
-- [patch] #198 Validate 0.10.4 on bare-metal ARM after Mnemosyne #474, then with the published Mnemosyne provider and downstream consumers.
+- [patch] #198 Recheck 0.10.4 on bare-metal ARM and hosted targets after the Mnemosyne #474 releases reach crates.io. Verify downstream consumers before release.
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 

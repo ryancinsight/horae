@@ -22,8 +22,13 @@ publish = true
 # the same in source, doctests, book samples, and consumers.
 name = "horae"
 
+[target.'cfg(target_os = "none")'.dependencies]
+mnemosyne-core = { package = "mnemosyne-memory-core", version = "=0.10.0-alpha.1", default-features = false }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+mnemosyne = { package = "mnemosyne-memory", version = "=0.18.0-alpha.6", default-features = false }
+
 [dependencies]
-mnemosyne = { package = "mnemosyne-memory", version = "=0.18.0-alpha.5", default-features = false }
 aequitas = { version = "0.14.4", default-features = false }
 eunomia = { version = "0.14.3", default-features = false }
 
