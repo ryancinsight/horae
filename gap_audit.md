@@ -2,7 +2,7 @@
 
 ## #198 [patch] Workspace ownership
 
-The System counting tests did not distinguish provider allocation from host allocation. Provider hooks recorded no allocations at baseline. StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation. Verify registry-only resolution after Mnemosyne #491 lands.
+The System counting tests did not distinguish provider allocation from host allocation. Provider hooks recorded no allocations at baseline. StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation. Staged Memory 0.18.0-alpha.5 from Mnemosyne #478 passes default and minimal host suites. The no-default library build for aarch64-unknown-none fails with E0463 in Melinoe. Resolve Mnemosyne #474 before qualifying the public registry graph.
 
 ## Incremental release baseline
 

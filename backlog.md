@@ -1,6 +1,6 @@
 # Horae backlog
 
-- [patch] #198 Validate 0.10.4 with the published Mnemosyne provider and downstream consumers.
+- [patch] #198 Validate 0.10.4 on bare-metal ARM after Mnemosyne #474, then with the published Mnemosyne provider and downstream consumers.
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 

@@ -23,7 +23,7 @@ publish = true
 name = "horae"
 
 [dependencies]
-mnemosyne = { package = "mnemosyne-memory", version = "=0.18.0-alpha.4", default-features = false }
+mnemosyne = { package = "mnemosyne-memory", version = "=0.18.0-alpha.5", default-features = false }
 aequitas = { version = "0.14.4", default-features = false }
 eunomia = { version = "0.14.3", default-features = false }
 
