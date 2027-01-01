@@ -1,5 +1,10 @@
 # Horae checklist
 
+## Target 0.10.4 [patch]
+
+- [x] Compare provider acquisition and release addresses under System.
+- [ ] Verify the unpatched crates.io graph before publishing.
+
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 

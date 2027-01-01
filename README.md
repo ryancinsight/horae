@@ -1,5 +1,7 @@
 # Horae
 
+`StepWorkspace` and `ImplicitWorkspace` own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return `CapacityOverflow` before allocation.
+
 [![CI](https://github.com/ryancinsight/horae/actions/workflows/ci.yml/badge.svg)](https://github.com/ryancinsight/horae/actions/workflows/ci.yml)
 
 Horae is the Atlas time-integration policy and orchestration foundation. It

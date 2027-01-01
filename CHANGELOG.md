@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.4 — Unreleased
+
+### Fixed
+
+- [patch] #198 StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation.
+
 All notable changes to Horae are documented in this file.
 
 ## [0.9.0] - Unreleased

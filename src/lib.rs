@@ -9,8 +9,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-extern crate alloc;
-
 pub mod adaptive;
 pub mod events;
 pub mod integration;

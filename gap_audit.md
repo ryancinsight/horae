@@ -1,5 +1,9 @@
 # Horae ownership gap audit
 
+## #198 [patch] Workspace ownership
+
+The System counting tests did not distinguish provider allocation from host allocation. Provider hooks recorded no allocations at baseline. StepWorkspace and ImplicitWorkspace own Mnemosyne regions for stages, state, residuals and Jacobians. Invalid byte extents return CapacityOverflow before allocation. Verify registry-only resolution after Mnemosyne #491 lands.
+
 ## Incremental release baseline
 
 The reconciled tree includes [the published source](https://github.com/ryancinsight/horae/commit/ea2bd8527180a076f41d04ea6d0ec7b3bd17cdf8) and the default-branch planning history. Each archive’s embedded source revision equals `ea2bd8527180a076f41d04ea6d0ec7b3bd17cdf8`. Each checksum below matches its non-yanked registry entry. Compared file counts cover package-authored files, including the original manifest. Cargo-generated metadata, normalized manifests and generated package lockfiles are excluded from the byte count.

@@ -1,7 +1,7 @@
 //! Implicit one-step integration for stiff systems (ADR 0002).
 
-use alloc::{boxed::Box, vec};
 use core::fmt;
+use mnemosyne::RegionSlice;
 
 use eunomia::{NumericElement, RealField};
 
@@ -145,8 +145,8 @@ impl<E> core::error::Error for ImplicitStepError<E> where E: core::error::Error 
 /// buffer. Repeated [`step_implicit_into`] calls neither allocate nor resize
 /// them; the Jacobian buffer doubles as the in-place LU factorization.
 pub struct ImplicitWorkspace<T> {
-    residual: Box<[T]>,
-    jacobian: Box<[T]>,
+    residual: RegionSlice<T>,
+    jacobian: RegionSlice<T>,
     dimension: usize,
 }
 
@@ -160,7 +160,7 @@ where
     ///
     /// Returns [`WorkspaceError::ZeroDimension`] for an empty state and
     /// [`WorkspaceError::CapacityOverflow`] when the square Jacobian capacity
-    /// cannot be represented by `usize`.
+    /// or its byte layout is unrepresentable.
     pub fn new(dimension: usize) -> Result<Self, WorkspaceError> {
         if dimension == 0 {
             return Err(WorkspaceError::ZeroDimension);
@@ -168,9 +168,11 @@ where
         let jacobian_capacity = dimension
             .checked_mul(dimension)
             .ok_or(WorkspaceError::CapacityOverflow)?;
+        core::alloc::Layout::array::<T>(jacobian_capacity)
+            .map_err(|_| WorkspaceError::CapacityOverflow)?;
         Ok(Self {
-            residual: vec![<T as NumericElement>::ZERO; dimension].into_boxed_slice(),
-            jacobian: vec![<T as NumericElement>::ZERO; jacobian_capacity].into_boxed_slice(),
+            residual: RegionSlice::from_fn(dimension, |_| <T as NumericElement>::ZERO),
+            jacobian: RegionSlice::from_fn(jacobian_capacity, |_| <T as NumericElement>::ZERO),
             dimension,
         })
     }
@@ -338,7 +340,7 @@ where
         // NaN compares false, so an unchecked maximum can discard it and
         // incorrectly leave a zero norm. Every component must be finite.
         let mut residual_norm = <T as NumericElement>::ZERO;
-        for residual in &workspace.residual {
+        for residual in &workspace.residual[..] {
             let magnitude = residual.abs();
             if !magnitude.is_finite() {
                 return Err(ImplicitStepError::Solve(SolveError::NonConvergence));
@@ -375,7 +377,7 @@ where
 
         // Solve J·Δy = -g: negate the residual into the right-hand side, then
         // factorize the Jacobian in place and back-substitute.
-        for residual in &mut workspace.residual {
+        for residual in &mut workspace.residual[..] {
             *residual = <T as NumericElement>::ZERO - *residual;
         }
         solve_dense(&mut workspace.jacobian, &mut workspace.residual)
@@ -385,7 +387,7 @@ where
         // test it against the rounding floor of its own computation.
         resolved = true;
         for ((prediction, correction), initial) in
-            output.iter_mut().zip(&workspace.residual).zip(state)
+            output.iter_mut().zip(&workspace.residual[..]).zip(state)
         {
             *prediction += *correction;
             let scale = initial.abs().max(prediction.abs());

@@ -18,7 +18,7 @@ use horae::{
     system::ExplicitSystem,
     time::{Instant, StepSize},
 };
-use mnemosyne::counting::{AllocationDelta, CountingAllocator, measure};
+use mnemosyne::counting::{AllocationDelta, CountingAllocator};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator<std::alloc::System> =
@@ -50,7 +50,7 @@ fn repeated_steps_allocate_nothing_after_workspace_construction() {
     let step = StepSize::new(Time::from_base(0.01)).expect("invariant: positive fixture");
     let mut time = Instant::new(Time::from_base(0.0)).expect("invariant: finite fixture");
 
-    let ((), change) = measure(|| {
+    let ((), change) = observe::quiet(|| {
         for _ in 0..16 {
             let report = step_into(&Decay, Rk4, time, step, &state, &mut output, &mut workspace)
                 .expect("invariant: infallible system");
@@ -85,7 +85,7 @@ fn assert_embedded_does_not_allocate<T: FloatElement>(h: T) {
     let mut defect = [T::ZERO; 4];
     let step = StepSize::new(Time::from_base(h)).expect("positive step");
     let start = Instant::new(Time::from_base(T::ZERO)).expect("finite start");
-    let ((), change) = measure(|| {
+    let ((), change) = observe::quiet(|| {
         for _ in 0..16 {
             let report = step_embedded_into(
                 &UnitRate,
@@ -109,4 +109,36 @@ fn embedded_normal_scaled_and_narrow_steps_do_not_allocate() {
     assert_embedded_does_not_allocate(f64::from_bits(258));
     assert_embedded_does_not_allocate(2.0_f64.powi(1020));
     assert_embedded_does_not_allocate(eunomia::F16::from_f64(0.01));
+}
+
+mod observe;
+use horae::integration::ImplicitWorkspace;
+#[test]
+fn stage_and_state_storage() {
+    observe::verify([7 * 13 * 8, 13 * 8], || {
+        StepWorkspace::<f64, 7>::new(13).expect("valid stages")
+    });
+}
+#[test]
+fn residual_and_jacobian_storage() {
+    observe::verify([11 * 4, 11 * 11 * 4], || {
+        ImplicitWorkspace::<f32>::new(11).expect("valid system")
+    });
+}
+
+#[test]
+fn unrepresentable_byte_extents_do_not_acquire_storage() {
+    use horae::integration::WorkspaceError;
+    let too_many = isize::MAX.unsigned_abs() / size_of::<f64>() + 1;
+    let ((), host) = observe::quiet(|| {
+        assert!(matches!(
+            StepWorkspace::<f64, 1>::new(too_many),
+            Err(WorkspaceError::CapacityOverflow)
+        ));
+        assert!(matches!(
+            ImplicitWorkspace::<f64>::new(too_many.isqrt() + 1),
+            Err(WorkspaceError::CapacityOverflow)
+        ));
+    });
+    assert_eq!(host, AllocationDelta::default());
 }
